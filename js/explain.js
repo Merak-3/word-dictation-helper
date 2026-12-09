@@ -46,10 +46,30 @@ export function findExplanation({ selection, before, after, inAnswer, moreBefore
   return { message: term ? "词库里没有「" + term + "」，可以在词库里添加" : invalid };
 }
 
+const abbreviations = new Set([
+  "u.s.", "u.k.", "u.n.", "e.u.", "e.g.", "i.e.", "etc.", "vs.", "v.", "cf.", "al.",
+  "dr.", "mr.", "mrs.", "ms.", "prof.", "st.", "no.", "inc.", "ltd.", "co.", "corp.",
+  "jan.", "feb.", "mar.", "apr.", "may.", "jun.", "jul.", "aug.", "sep.", "sept.", "oct.", "nov.", "dec.",
+  "approx.", "ca."
+]);
+
+function isAbbreviation(line, period) {
+  let start = period;
+  while (start > 0 && /[\p{Script=Latin}.]/u.test(line[start - 1])) start--;
+  const word = line.slice(start, period + 1).toLowerCase();
+  return abbreviations.has(word) || /^(?:\p{Script=Latin}\.)+$/u.test(word);
+}
+
 export function firstSentence(definition) {
   const line = definition.replace(/[\r\n\v\f\u2028\u2029]+/gu, " ").trim();
-  const end = line.search(/[。.!！?？;；]/u);
-  return Array.from(end < 0 ? line : line.slice(0, end + 1)).slice(0, 120).join("");
+  // 英文句点后须有空白和下一句的开头（或文末），自然排除小数、版本号及网址内部的点。
+  // 末尾单独的 … 表示后文省略。缩写在句末也宁可多取一句。
+  const endings = /[。！？；]|[!?;](?=\s|$)|\.(?=$|\s+(?:[\p{Lu}\p{Nd}"'“‘「『(（\p{Script=Han}]|…$))/gu;
+  for (const match of line.matchAll(endings)) {
+    if (match[0] === "." && isAbbreviation(line, match.index)) continue;
+    return line.slice(0, match.index + 1);
+  }
+  return line;
 }
 
 export function explanationParagraphs({ term, definition, brief, parts = [] }) {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { findExplanation, explanationParagraphs } from "../js/explain.js";
+import { findExplanation, explanationParagraphs, firstSentence } from "../js/explain.js";
 import { matchTerm } from "../js/practice.js";
 
 const market = { term: "market failure", definition: "完整释义", brief: "市场失灵。",
@@ -60,8 +60,53 @@ test("首段优先用简介，各组成部分独立编号，缺少简介时按�
   ]);
   assert.deepEqual(explanationParagraphs(monopoly), ["monopoly：垄断；"]);
   for (const end of "。.!！?？;；") {
-    assert.deepEqual(explanationParagraphs({ term: "test", definition: "one\r\ntwo" + end + " three" }),
+    assert.deepEqual(explanationParagraphs({ term: "test", definition: "one\r\ntwo" + end + " Three" }),
       ["test：one two" + end]);
   }
-  assert.deepEqual(explanationParagraphs({ term: "词", definition: "𠮷".repeat(121) }), ["词：" + "𠮷".repeat(120)]);
+  assert.deepEqual(explanationParagraphs({ term: "词", definition: "𠮷".repeat(121) }), ["词：" + "𠮷".repeat(121)]);
+});
+
+test("释义中的国家缩写、判例和中文句号都保留到第一句末尾", () => {
+  for (const [definition, expected] of [
+    ["The U.S. mixes public and private insurance. Most adults …",
+      "The U.S. mixes public and private insurance."],
+    ["Agreements such as Missouri v. Holland show that treaties can expand federal power. …",
+      "Agreements such as Missouri v. Holland show that treaties can expand federal power."],
+    ["Policy myopia is common in the U.S. political system because … elections. …",
+      "Policy myopia is common in the U.S. political system because … elections."],
+    ["一年中的第一个季节。天气转暖。", "一年中的第一个季节。"],
+    ["  An explanation without punctuation  ", "An explanation without punctuation"],
+    ["They live in the U.S. The next sentence follows. More text.", "They live in the U.S. The next sentence follows."]
+  ]) assert.equal(firstSentence(definition), expected);
+});
+
+test("缩写、人名首字母、小数、版本号和网址内部的点不结束句子", () => {
+  for (const sentence of [
+    "Some states, e.g. California, set other rules.",
+    "The capital, i.e. Paris, hosts the meeting.",
+    "Records include letters, notes, etc. Each is dated.",
+    "The case concerns Brown vs. Board of Education.",
+    "Dr. Smith led the study.", "J. M. Keynes wrote about demand.",
+    "Growth reached 3.5% this year.", "At 9 a.m. Monday the doors open.",
+    "See https://example.org/news?id=1.2.3 for version 1.2.3.",
+    "B. C. and D.E.F. All appear here."
+  ]) assert.equal(firstSentence(sentence + " Next sentence."), sentence);
+
+  for (const abbr of ["U.K.", "U.N.", "E.U.", "cf.", "et al.", "Mr.", "Mrs.", "Ms.", "Prof.", "St.",
+    "No.", "Inc.", "Ltd.", "Co.", "Corp.", "Jan.", "Feb.", "Mar.", "Apr.", "May.", "Jun.", "Jul.",
+    "Aug.", "Sep.", "Sept.", "Oct.", "Nov.", "Dec.", "approx.", "ca."]) {
+    const sentence = "See " + abbr.toUpperCase() + " 12 for details.";
+    assert.equal(firstSentence(sentence + " Next."), sentence);
+  }
+});
+
+test("仅在合适的后文前截断英文标点，中文标点不要求空白", () => {
+  for (const next of ["Another", "École", "2026", '"Quoted"', "'Single'", "“引文”", "‘引文’", "(More)", "（补充）", "后文"]) {
+    assert.equal(firstSentence("Ends here.  " + next), "Ends here.");
+  }
+  assert.equal(firstSentence("Not yet. still here. Next."), "Not yet. still here.");
+  for (const end of "!?;") {
+    assert.equal(firstSentence("one" + end + "two" + end + " three"), "one" + end + "two" + end);
+  }
+  for (const end of "。！？；") assert.equal(firstSentence("前" + end + "后"), "前" + end);
 });

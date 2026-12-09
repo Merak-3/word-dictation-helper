@@ -1,5 +1,5 @@
 import { DEFAULT_MODELS, detectProvider, normalizeKey, openAISettings, providerPrompt } from "./ai-settings.js?v=14";
-import { identifyTopic } from "./ai-topic.js?v=14";
+import { identifyTopic } from "./ai-topic.js?v=15";
 
 export function createTopicPanel({ path, entries, openSettings }) {
   const $ = id => document.getElementById(id);

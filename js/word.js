@@ -2,7 +2,7 @@ import {
   matchTerm, insertedAt, scanLimit, findTrigger, isCurrentAnswer,
   tokenize, compare, startPractice, nextHint, followHint, recordHint, hintPassed, colorPlan
 } from "./practice.js?v=13";
-import { findExplanation, explanationParagraphs } from "./explain.js?v=13";
+import { findExplanation, explanationParagraphs } from "./explain.js?v=15";
 import { emptyLibrary, validateTopicText } from "./ai-settings.js?v=14";
 import { decodeColor, hintStamp, makeMark, originalColor, parseMark, rgb } from "./marks.js";
 import { createShortcutEditor } from "./shortcut-editor.js?v=13";

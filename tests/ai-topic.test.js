@@ -27,7 +27,7 @@ const text = "企业向河流排污。\r为什么市场均衡产量过高？";
 const candidates = [
   { term: "Market Failure", brief: "市场未有效配置资源。", definition: "不应发送的释义", parts: ["monopoly", "externalities"] },
   { term: "Externalities", definition: "生产影响第三方；不应发送的后文", history: ["不应发送的历史"] },
-  { term: "monopoly", definition: "字".repeat(121) }
+  { term: "monopoly", definition: "字".repeat(200) }
 ];
 const valid = { ids: [1], confidence: "high" };
 function options(provider) {
@@ -113,7 +113,7 @@ test("三家使用相同的八条分类规则和逐行编号的候选，题目�
       "词库候选（编号. 词条 — 一句话解释；组成部分）：",
       "1. Market Failure — 市场未有效配置资源。；组成部分：monopoly; externalities",
       "2. Externalities — 生产影响第三方；",
-      "3. monopoly — " + "字".repeat(120)
+      "3. monopoly — " + "字".repeat(200)
     ]);
     assert.doesNotMatch(system, /不应发送/);
     prompt ??= system;
@@ -137,6 +137,27 @@ test("三家使用相同的八条分类规则和逐行编号的候选，题目�
       } else assert.deepEqual(body.response_format, { type: "json_object" });
     }
   }
+});
+
+test("候选保留含缩写的首句，只对自动提取的长句按单词或完整字符截断", async () => {
+  const prefix = "Stakeholders are people or groups who can influence a project or be affected by its decisions, " +
+    "including employees, customers, investors, suppliers, local communities, public officials and local";
+  const sentence = prefix + " authorities.";
+  const chinese = "字".repeat(199) + "𠮷";
+  respond = () => Response.json(completion("openai"));
+  await identifyTopic({ ...options("openai"), candidates: [
+    { term: "U.S. health trade-offs", definition: "The U.S. mixes public and private insurance. Most adults …" },
+    { term: "Stakeholders", definition: sentence, parts: ["employees", "customers"] },
+    { term: "中文", definition: chinese + "。" },
+    { term: "手填简介", brief: sentence, definition: "不应发送的释义" }
+  ] });
+  const body = await requests.pop().json();
+  assert.deepEqual(body.messages[0].content.split("\n").slice(-4), [
+    "1. U.S. health trade-offs — The U.S. mixes public and private insurance.",
+    "2. Stakeholders — " + prefix + "…；组成部分：employees; customers",
+    "3. 中文 — " + chinese + "…",
+    "4. 手填简介 — " + sentence
+  ]);
 });
 
 test("指定服务商优先于密钥前缀，自定义模型原样发送，Haiku 不带 Opus 回退", async () => {

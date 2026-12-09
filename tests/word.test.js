@@ -253,6 +253,25 @@ test("括住词条不启动默写，快捷键写出解释和四个组成部分�
   assert.equal(state.controls.length, 0);
 });
 
+test("正文解释保留含缩写的第一句和超过 200 字的整句，手填简介始终优先", async () => {
+  const long = "Stakeholders are people or groups who can influence a project or be affected by its decisions, " +
+    "including employees, customers, investors, suppliers, local communities, public officials and local authorities.";
+  assert.ok(long.length > 200);
+  for (const [term, sentence, brief] of [
+    ["U.S. health trade-offs", "The U.S. mixes public and private insurance."],
+    ["Treaties", "Agreements such as Missouri v. Holland show that treaties can expand federal power."],
+    ["Policy myopia", "Policy myopia is common in the U.S. political system because … elections."],
+    ["Stakeholders", long], ["Stakeholders", long, "项目的利益相关者。"]
+  ]) {
+    const { view, state, bridge } = await setup({ initial: term });
+    view.entries = () => [makeEntry(term, sentence + " More details.", {}, brief)];
+    state.caret = 0;
+    state.selection = term.length;
+    await bridge.command("explain");
+    assert.equal(state.text, term + "\r" + term + "：" + (brief || sentence));
+  }
+});
+
 test("下一段已有本人改写的解释时，根据词条前缀去重，不覆盖笔记", async () => {
   const initial = "(apple)\rapple：我的笔记\r下一段";
   const { state, view, bridge } = await setup({ initial });

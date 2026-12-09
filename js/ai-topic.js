@@ -1,5 +1,5 @@
 import { DEFAULT_MODELS, detectProvider, emptyLibrary, normalizeKey, providerPrompt, validateTopicText } from "./ai-settings.js?v=14";
-import { firstSentence } from "./explain.js?v=13";
+import { firstSentence } from "./explain.js?v=15";
 
 const providers = { anthropic: "Anthropic", openai: "OpenAI", deepseek: "DeepSeek" };
 const invalid = "AI 返回的内容无法识别，请再试一次";
@@ -17,9 +17,20 @@ class TopicError extends Error {
   name = "TopicError";
 }
 
+// 只限制自动摘取的候选解释，手填简介和 Word 正文均保留全文。
+function candidateSentence(definition) {
+  const sentence = firstSentence(definition);
+  const limit = 200;
+  const chars = Array.from(sentence);
+  if (chars.length <= limit) return sentence;
+  let end = limit;
+  while (end > 0 && !/\s/u.test(chars[end])) end--;
+  return chars.slice(0, end || limit).join("").trimEnd() + "…";
+}
+
 function prompt(candidates) {
   const choices = candidates.map(({ term, brief, definition, parts = [] }, index) => {
-    const explanation = brief?.trim() || firstSentence(definition ?? "");
+    const explanation = brief?.trim() || candidateSentence(definition ?? "");
     const components = parts.length ? "；组成部分：" + parts.join("; ") : "";
     return (index + 1) + ". " + term + " — " + explanation + components;
   });
