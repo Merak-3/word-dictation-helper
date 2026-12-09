@@ -392,6 +392,95 @@ test("面板打开前已经写了三段，首次按键批量补登记并提示�
   assert.equal(state.tracked.size, 0);
 });
 
+test("未登记会话时跨段找回漏词、词形变化的作答，首字母和整词对齐，交卷严格标错", async () => {
+  const initial = "deputy（person\rdirectly subordinated";
+  const { state, commands, view, type, change, settings } = await setup({ initial });
+  view.entries = () => [makeEntry("deputy", "A person directly subordinate to the head…")];
+  await commands.DictationHint();
+  assert.equal(hints(state)[0].text, "t");
+  await change();
+  await commands.DictationHint();
+  assert.equal(hints(state)[0].text, "to");
+  await type(" ");
+  assert.equal(hints(state)[0].text, "to");
+  await type("t");
+  assert.equal(hints(state).length, 0);
+  assert.equal(marks(state).length, 0);
+  await type("o");
+  assert.deepEqual(marks(state).map(mark => mark.text), ["to"]);
+  await type(" the head");
+  await commands.DictationSubmit();
+  assert.equal(state.text, initial + " to the head");
+  assert.equal(view.results.hintCount, 2);
+  assert.equal(view.results.result.correct, 5);
+  assert.deepEqual(view.results.result.missing, [0]);
+  assert.deepEqual(view.results.result.wrong, [{ expected: 3, actual: 2 }]);
+  assert.deepEqual(marks(state).map(mark => [mark.text, mark.font.color]),
+    [["to", settings.hintedColor], ["subordinated", settings.errorColor]]);
+});
+
+test("多写一词后灰字不提前消失，提示词与多写词分别标色，后文不受影响", async () => {
+  const { state, commands, view, settings, type, change } = await setup({ initial: "后文 keeps" });
+  state.caret = 0;
+  settings.hintMode = "wholeWord";
+  await type("apple(");
+  await type("One extra apple a day ");
+  await commands.DictationHint();
+  await change();
+  assert.equal(hints(state)[0].text, "keeps");
+  await type("k");
+  assert.equal(hints(state).length, 0);
+  assert.equal(marks(state).length, 0);
+  await type("eeps");
+  assert.deepEqual(marks(state).map(mark => mark.text), ["keeps"]);
+  await commands.DictationSubmit();
+  assert.deepEqual(view.results.result.extra, [1]);
+  assert.equal(state.colors[state.text.indexOf("extra")], settings.errorColor);
+  assert.equal(state.colors[state.text.indexOf("keeps")], settings.hintedColor);
+  assert.equal(state.colors.at(-1), "#000000");
+});
+
+test("提示词已标色后删除前面的多写词，立即交卷不会重复标色或误报警告", async () => {
+  const { state, commands, view, type, change, replace, settings } = await setup({ initial: "apple(One extra " });
+  await commands.DictationHint();
+  await type("apple");
+  assert.deepEqual(marks(state).map(mark => mark.text), ["apple"]);
+  const extra = state.text.indexOf("extra ");
+  replace(extra, extra + "extra ".length, "");
+  await change();
+  await commands.DictationSubmit();
+  assert.equal(view.notice, undefined);
+  assert.equal(view.results.result.correct, 2);
+  assert.equal(state.text, "apple(One apple");
+  assert.deepEqual(marks(state).map(mark => [mark.text, mark.font.color]), [["apple", settings.hintedColor]]);
+  await commands.DictationCancel();
+  assert.deepEqual(state.controls, []);
+  assert.ok(state.colors.every(color => color === "#000000"));
+});
+
+test("带括号的释义可补登记并逐字母接续，漏词后只标记实际看到提示的词", async () => {
+  const initial = "apple(apple (a fruit）\ra day ke";
+  const { state, commands, view, settings, type } = await setup({ initial });
+  view.entries = () => [makeEntry("apple", "One apple (a fruit) a day keeps the doctor away")];
+  Object.assign(settings, { hintMode: "letterByLetter", autoHintAfterSpace: true });
+  await commands.DictationHint();
+  assert.equal(hints(state)[0].text, "e");
+  await type("e");
+  assert.equal(hints(state)[0].text, "p");
+  await type("ps");
+  assert.equal(hints(state).length, 0);
+  await type("\r");
+  assert.equal(hints(state)[0].text, "t");
+  await type("t");
+  assert.equal(hints(state)[0].text, "h");
+  await type("he doctor away");
+  await commands.DictationSubmit();
+  assert.equal(state.text, initial + "eps\rthe doctor away");
+  assert.equal(view.results.hintCount, 1);
+  assert.deepEqual(view.results.result.missing, [0]);
+  assert.deepEqual(marks(state).map(mark => mark.text), ["keeps", "the"]);
+});
+
 test("首次直接交卷只处理光标前的答案，锚定跳过配对与非词条后的正确括号", async () => {
   const before = "apple(旧) apple(One apple (a fruit） a day (note";
   const initial = before + "） 春天（春风";

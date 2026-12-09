@@ -90,15 +90,52 @@ export function hintText(token, level) {
 
 export function startPractice(entry) {
   return { term: entry.term, definition: entry.definition, hintCount: 0,
-    hinted: new Set(), visibleHint: null, following: null };
+    hinted: new Map(), visibleHint: null, following: null };
+}
+
+// 只为提示构造宽松匹配的词形。中文、标点和数字仍逐字比较。
+function hintWord({ key, cjk }) {
+  if (cjk || !/^\p{L}+$/u.test(key)) return { key };
+  const forms = [key];
+  for (const suffix of ["s", "es", "ed", "d", "ing"]) {
+    if (key.endsWith(suffix) && key.length >= suffix.length + 2) forms.push(key.slice(0, -suffix.length));
+  }
+  return { key, forms, letters: Array.from(key) };
+}
+
+// 只关心两次编辑以内的结果。跳过相同前缀，遇到不同字母才尝试替换、插入或删除。
+function withinTwoEdits(a, b, i = 0, j = 0, left = 2) {
+  if (Math.abs((a.length - i) - (b.length - j)) > left) return false;
+  while (i < a.length && a[i] === b[j]) { i++; j++; }
+  if (i === a.length || j === b.length) return true;
+  return left > 0 && (withinTwoEdits(a, b, i + 1, j + 1, left - 1) ||
+    withinTwoEdits(a, b, i + 1, j, left - 1) || withinTwoEdits(a, b, i, j + 1, left - 1));
+}
+
+function hintAlignment(expected, actual) {
+  const matches = [];
+  // 首先最大化对齐词数，长度相同的路径优先保留原词，避免近似词抢走精确匹配。
+  const unit = Math.min(expected.length, actual.length) + 1;
+  function weight(a, b) {
+    if (a.key === b.key) return unit + 1;
+    if (!a.forms || !b.forms) return 0;
+    if (a.forms.some(form => b.forms.includes(form))) return unit;
+    return a.letters.length >= 5 && b.letters.length >= 5 && withinTwoEdits(a.letters, b.letters) ? unit : 0;
+  }
+  align(expected.map(hintWord), actual.map(hintWord), 0, 0, matches, weight);
+  return matches;
+}
+
+function nextIndex(matches) {
+  return (matches.at(-1)?.[0] ?? -1) + 1;
 }
 
 // 英文词尾的撇号或连字符可能是单词的一部分（如 don' 和 well-）。
 // 分词会剥掉末尾标点，判断前缀时要保留光标前的原文和组合音标。
-function letterAt(expected, actual, answer, index) {
+function letterAt(expected, actual, answer, index, actualIndex) {
   const target = expected[index];
   if (!target) return null;
-  const word = actual[index];
+  const word = actual[actualIndex];
   let text = hintText(target, 1);
   if (word) {
     const prefix = answer.slice(word.start);
@@ -109,26 +146,33 @@ function letterAt(expected, actual, answer, index) {
     text = target.text.match(letters)[prefix.match(letters).length];
     if (!text) return { mismatch: true };
   }
-  return { index, level: 1, text, follow: true };
+  return { index, actualIndex, level: 1, text, follow: true };
 }
 
 // The caller commits the new state only once Word has inserted the control.
 export function nextHint(session, answer, { punctuationCounts = false, hintMode = "firstLetter" } = {}) {
   const actual = tokenize(answer, punctuationCounts);
   const expected = tokenize(session.definition, punctuationCounts);
-  const index = actual.length;
-  if (hintMode === "letterByLetter") {
-    const last = actual.at(-1);
-    if (last && !last.cjk && expected[index - 1] && last.key !== expected[index - 1].key) {
-      const partial = letterAt(expected, actual, answer, index - 1);
-      if (last.end === answer.length || !partial.mismatch) return partial;
-    }
-    return letterAt(expected, actual, answer, index);
+  const last = actual.at(-1);
+  if (hintMode === "letterByLetter" && last && !last.cjk && !/\s$/u.test(answer)) {
+    // 先对齐已写完的部分。仍在输入的 keep 应提示 s，不能被宽松匹配提前判为 keeps。
+    const index = nextIndex(hintAlignment(expected, actual.slice(0, -1)));
+    const partial = letterAt(expected, actual, answer, index, actual.length - 1);
+    if (partial && !partial.mismatch) return partial;
+    // 已经跟随过的当前词仍须拼对。否则把 keept 当作 keeps 会让重试直接跳到下一词。
+    if (last.end === answer.length && last.key !== expected[index]?.key &&
+        session.hinted.get(index) === actual.length - 1) return { mismatch: true };
   }
+  const matches = hintAlignment(expected, actual);
+  const index = nextIndex(matches);
   const token = expected[index];
   if (!token) return null;
-  const level = !token.cjk && (hintMode === "wholeWord" || session.visibleHint?.index === index) ? 2 : 1;
-  return { index, level, text: hintText(token, level) };
+  if (hintMode === "letterByLetter") {
+    return letterAt(expected, actual, answer, index, actual.length);
+  }
+  const repeated = session.visibleHint?.index === index && session.visibleHint.actualIndex === actual.length;
+  const level = !token.cjk && (hintMode === "wholeWord" || repeated) ? 2 : 1;
+  return { index, actualIndex: actual.length, level, text: hintText(token, level) };
 }
 
 // 只有手动提示才能启动跟随。一次事件可能合并了若干次输入，逐词检查中间
@@ -140,54 +184,68 @@ export function followHint(session, answer, { hintMode, punctuationCounts, autoH
   if (previous.waitingForSpace && (!autoHintAfterSpace || !answer.startsWith(previous.waitingForSpace))) return null;
   const expected = tokenize(session.definition, punctuationCounts);
   const actual = tokenize(answer, punctuationCounts);
-  let index = previous.index;
-  if (actual.length < index) return null;
-  while (actual[index] && actual[index].key === expected[index]?.key) {
+  let { index, actualIndex } = previous;
+  if (actual.length < actualIndex) return null;
+  while (actual[actualIndex] && actual[actualIndex].key === expected[index]?.key) {
     if (!autoHintAfterSpace || !expected[index + 1]) return null;
-    if (actual[index].end === answer.length) return { index, waitingForSpace: answer };
-    if (actual[index + 1]?.start === actual[index].end) return null;
+    if (actual[actualIndex].end === answer.length) return { index, actualIndex, waitingForSpace: answer };
+    if (actual[actualIndex + 1]?.start === actual[actualIndex].end) return null;
     index++;
+    actualIndex++;
   }
-  if (index < actual.length - 1) return null;
-  const hint = letterAt(expected, actual, answer, index);
+  if (actualIndex < actual.length - 1) return null;
+  const hint = letterAt(expected, actual, answer, index, actualIndex);
   return hint?.mismatch ? null : hint;
 }
 
 export function recordHint(session, hint, automatic = false) {
   session.visibleHint = hint;
   session.following = hint.follow ? hint : null;
-  session.hinted.add(hint.index);
+  session.hinted.set(hint.index, hint.actualIndex);
   if (!automatic) session.hintCount++;
 }
 
 export function hintPassed(session, answer, punctuationCounts = false) {
-  return !!session.visibleHint && tokenize(answer, punctuationCounts).length > session.visibleHint.index;
+  const hint = session.visibleHint;
+  if (!hint) return false;
+  const actual = tokenize(answer, punctuationCounts);
+  const expected = tokenize(session.definition, punctuationCounts);
+  // 完成或跳过目标词时按对齐结果判断。只打出一个字母时也要在新词开始时撤下灰字。
+  const matches = hintAlignment(expected, actual);
+  const next = nextIndex(matches);
+  if (next !== hint.index) return next > hint.index;
+  return actual.length > hint.actualIndex && (matches.at(-1)?.[1] ?? -1) < actual.length - 1;
 }
 
 // Hirschberg's LCS keeps only two rows instead of allocating a sentence-sized
 // square matrix. Matches retain both indices, including repeated occurrences.
-function scores(a, b) {
+function scores(a, b, weight) {
   let prev = new Uint32Array(b.length + 1);
   let row = new Uint32Array(b.length + 1);
   for (const token of a) {
     for (let j = 1; j <= b.length; j++) {
-      row[j] = token.key === b[j - 1].key ? prev[j - 1] + 1 : Math.max(prev[j], row[j - 1]);
+      const points = weight(token, b[j - 1]);
+      row[j] = Math.max(prev[j], row[j - 1], prev[j - 1] + points);
     }
     [prev, row] = [row, prev];
   }
   return prev;
 }
 
-function align(expected, actual, i, j, matches) {
+function align(expected, actual, i, j, matches, weight) {
   if (!expected.length || !actual.length) return;
   if (expected.length === 1) {
-    const index = actual.findIndex(token => token.key === expected[0].key);
+    let index = -1, best = 0;
+    for (let k = 0; k < actual.length; k++) {
+      const points = weight(expected[0], actual[k]);
+      if (points > best) { index = k; best = points; }
+    }
     if (index >= 0) matches.push([i, j + index]);
     return;
   }
   const mid = Math.floor(expected.length / 2);
-  const left = scores(expected.slice(0, mid), actual);
-  const right = scores(expected.slice(mid).reverse(), actual.slice().reverse());
+  const left = scores(expected.slice(0, mid), actual, weight);
+  const right = scores(expected.slice(mid).reverse(), actual.slice().reverse(), weight);
   let best = -1, cut = 0;
   for (let k = 0; k <= actual.length; k++) {
     const points = left[k] + right[actual.length - k];
@@ -197,15 +255,15 @@ function align(expected, actual, i, j, matches) {
     }
   }
   if (best === 0) return;
-  align(expected.slice(0, mid), actual.slice(0, cut), i, j, matches);
-  align(expected.slice(mid), actual.slice(cut), i + mid, j + cut, matches);
+  align(expected.slice(0, mid), actual.slice(0, cut), i, j, matches, weight);
+  align(expected.slice(mid), actual.slice(cut), i + mid, j + cut, matches, weight);
 }
 
 export function compare(definition, answer, punctuationCounts = false) {
   const expected = tokenize(definition, punctuationCounts);
   const actual = tokenize(answer, punctuationCounts);
   const matches = [];
-  align(expected, actual, 0, 0, matches);
+  align(expected, actual, 0, 0, matches, (a, b) => Number(a.key === b.key));
   const wrong = [], extra = [], missing = [];
   let i = 0, j = 0;
   for (const [ei, aj] of [...matches, [expected.length, actual.length]]) {
@@ -219,11 +277,23 @@ export function compare(definition, answer, punctuationCounts = false) {
   return { expected, actual, correct: matches.length, total: expected.length, wrong, extra, missing };
 }
 
-export function colorPlan(session, actual, settings, result = null) {
+export function colorPlan(session, actual, settings, result = null, answerLength = null) {
   const plan = new Map();
   if (!settings.compareOnSubmit) return plan;
-  if (settings.markHinted) {
-    for (const index of session.hinted) if (actual[index]) plan.set(index, settings.hintedColor);
+  if (settings.markHinted && session.hinted.size) {
+    const expected = result?.expected ?? tokenize(session.definition, settings.punctuationCounts);
+    const positions = new Map(hintAlignment(expected, actual));
+    const matched = new Set(positions.values());
+    for (const [index, startedAt] of session.hinted) {
+      // 漏词、插词或回头修改都会移动作答位置。未拼对的词只在练习中暂用请求时的插入位置。
+      let position = positions.get(index);
+      if (position === undefined && !result && !matched.has(startedAt)) position = startedAt;
+      const token = actual[position];
+      if (!token || !expected[index]) continue;
+      // 单词还在逐键输入时不在光标旁建立标色控件。
+      if (!result && !token.cjk && token.end === answerLength && token.key.length < expected[index].key.length) continue;
+      plan.set(position, settings.hintedColor);
+    }
   }
   // A wrong answer stays red even when the learner asked for a hint.
   for (const pair of result?.wrong ?? []) plan.set(pair.actual, settings.errorColor);

@@ -12,6 +12,8 @@ const apple = entries.find(row => row.term === "apple");
 const words = (text, punctuation) => tokenize(text, punctuation).map(token => token.text);
 const letters = { ...defaults, hintMode: "letterByLetter" };
 const continuous = { ...letters, autoHintAfterSpace: true };
+const whole = { ...defaults, hintMode: "wholeWord" };
+const person = { term: "deputy", definition: "A person directly subordinate to the head…" };
 
 test("匹配最长词条，要求行首、空白或标点和紧邻的左括号", () => {
   for (const text of ["nEW yOrK(", "New York（", "…NEW YORK（", "abc\nNew York("]) {
@@ -77,11 +79,11 @@ test("CJK 按字分词，混排、扩展汉字、组合音标和换行均保留�
 test("换行输入 One 和空格，两次提示 a → apple，自行输入后清除并标记", () => {
   const session = startPractice(apple);
   const first = nextHint(session, "\rOne ");
-  assert.deepEqual(first, { index: 1, level: 1, text: "a" });
+  assert.deepEqual(first, { index: 1, actualIndex: 1, level: 1, text: "a" });
   recordHint(session, first);
   assert.equal(hintPassed(session, "\rOne "), false);
   const second = nextHint(session, "\rOne ");
-  assert.deepEqual(second, { index: 1, level: 2, text: "apple" });
+  assert.deepEqual(second, { index: 1, actualIndex: 1, level: 2, text: "apple" });
   recordHint(session, second);
   assert.equal(hintPassed(session, "\rOne apple"), true);
   assert.equal(session.hintCount, 2);
@@ -105,12 +107,109 @@ test("选择整个词时首次与重复提示均为整词，中文两种方式�
   const session = startPractice(apple);
   const settings = { ...defaults, hintMode: "wholeWord" };
   const first = nextHint(session, "\rOne ", settings);
-  assert.deepEqual(first, { index: 1, level: 2, text: "apple" });
+  assert.deepEqual(first, { index: 1, actualIndex: 1, level: 2, text: "apple" });
   recordHint(session, first);
   assert.deepEqual(nextHint(session, "\rOne ", settings), first);
   const chinese = startPractice({ term: "季节", definition: "春天" });
   assert.equal(nextHint(chinese, "春", settings).text, "天");
   assert.equal(nextHint(chinese, "春", defaults).text, "天");
+});
+
+test("漏掉 A 且把 subordinate 写成 subordinated，三种方式都定位到 to，评分仍严格", () => {
+  const answer = "person directly subordinated";
+  const session = startPractice(person);
+  const first = nextHint(session, answer);
+  assert.deepEqual(first, { index: 4, actualIndex: 3, level: 1, text: "t" });
+  assert.equal(nextHint(session, answer, whole).text, "to");
+  assert.equal(nextHint(session, answer, letters).text, "t");
+  recordHint(session, first);
+  assert.equal(nextHint(session, answer, defaults).text, "to");
+  assert.equal(hintPassed(session, answer + " "), false);
+  assert.equal(hintPassed(session, "A " + answer + " "), false);
+  assert.equal(hintPassed(session, answer + " t"), true);
+  const result = compare(person.definition, answer + " to the head");
+  assert.deepEqual(result.missing, [0]);
+  assert.deepEqual(result.wrong, [{ expected: 3, actual: 2 }]);
+  assert.equal(result.correct, 5);
+  assert.deepEqual([...colorPlan(session, result.actual, defaults, result)],
+    [[3, defaults.hintedColor], [2, defaults.errorColor]]);
+});
+
+test("多写与末尾未对上的词不推进提示，没有匹配从头提示，已对齐最后一词时结束", () => {
+  const session = startPractice(person);
+  const before = "A new person\rdirectly subordinate maybe ";
+  const hint = nextHint(session, before, whole);
+  assert.equal(hint.text, "to");
+  recordHint(session, hint);
+  assert.equal(hintPassed(session, before), false);
+  assert.equal(hintPassed(session, before + "to"), true);
+  assert.deepEqual([...colorPlan(session, tokenize(before + "to"), defaults)], [[6, defaults.hintedColor]]);
+  for (const mode of [defaults, whole, letters]) {
+    assert.equal(nextHint(startPractice(person), "never ever", mode).text, "A");
+    assert.equal(nextHint(startPractice(person), before.trim(), mode).index, 4);
+    assert.equal(nextHint(startPractice(person), "person directly subordinate to the head ", mode), null);
+  }
+});
+
+test("常见词尾和长词两次编辑仅影响提示，短词、三次编辑和标点开关不放宽", () => {
+  for (const [correct, written] of [["keeps", "keep"], ["goes", "go"], ["walk", "walked"],
+    ["hoped", "hope"], ["rest", "resting"], ["walked", "walking"], ["apple", "apxle"],
+    ["doctor", "doctro"], ["directly", "direectlyy"], ["directly", "dircty"]]) {
+    const entry = { term: "test", definition: correct + " next" };
+    assert.equal(nextHint(startPractice(entry), written, whole).text, "next", written);
+    assert.equal(compare(entry.definition, written).correct, 0);
+  }
+  for (const [correct, written] of [["word", "ward"], ["apple", "apxxz"], ["apple", "aple"], ["20230", "20231"]]) {
+    const session = startPractice({ term: "test", definition: correct + " next" });
+    assert.equal(nextHint(session, written, whole).index, 0, written);
+  }
+  const session = startPractice({ term: "test", definition: "(fruit) today" });
+  assert.equal(nextHint(session, "fruit", whole).text, "today");
+  assert.equal(nextHint(session, "fruit", { ...whole, punctuationCounts: true }).text, "(fruit)");
+});
+
+test("近似词与原词都能对齐时选原词，重复词按出现位置标色，修改前文后重新定位", () => {
+  const session = startPractice({ term: "test", definition: "apply apple and apple again" });
+  const hint = nextHint(session, "apple and ", whole);
+  assert.equal(nextHint(session, "apple ", whole).text, "and");
+  assert.equal(hint.index, 3);
+  recordHint(session, hint);
+  assert.deepEqual([...colorPlan(session, tokenize("apple and apple"), defaults)], [[2, defaults.hintedColor]]);
+  assert.deepEqual([...colorPlan(session, tokenize("extra apple and apple"), defaults)], [[3, defaults.hintedColor]]);
+  const skipped = compare(session.definition, "apple and again");
+  assert.equal(colorPlan(session, skipped.actual, defaults, skipped).size, 0);
+});
+
+test("带括号的释义、跨段作答和 CJK 按对齐位置提示与标记", () => {
+  const phrase = startPractice({ term: "test", definition: "One apple (a fruit) a day" });
+  assert.equal(nextHint(phrase, "apple\r(a fruit) ", whole).text, "a");
+  assert.equal(nextHint(phrase, "apple\r(a fruit) a ", defaults).text, "d");
+  for (const mode of [defaults, whole, letters]) {
+    const session = startPractice({ term: "季节", definition: "春风又绿江南岸" });
+    const hint = nextHint(session, "风又", mode);
+    assert.equal(hint.text, "绿");
+    recordHint(session, hint);
+    assert.equal(hintPassed(session, "风又"), false);
+    assert.equal(hintPassed(session, "风又绿"), true);
+    assert.deepEqual([...colorPlan(session, tokenize("风又绿"), defaults)], [[2, defaults.hintedColor]]);
+  }
+});
+
+test("逐字母在错位后仍检查当前前缀，拼完并换行才自动接续，跟随期间不容错", () => {
+  for (const before of ["apple a day ", "One extra apple a day "]) {
+    const session = startPractice(apple);
+    const hint = nextHint(session, before + "keep", continuous);
+    assert.equal(hint.text, "s");
+    recordHint(session, hint);
+    assert.equal(followHint(session, before + "keept", continuous), null);
+    assert.deepEqual(nextHint(session, before + "keept", continuous), { mismatch: true });
+    session.following = followHint(session, before + "keeps", continuous);
+    assert.equal(session.following.waitingForSpace, before + "keeps");
+    const resumed = followHint(session, before + "keeps\rth", continuous);
+    assert.equal(resumed.text, "e");
+    assert.equal(resumed.index, 5);
+    assert.equal(nextHint(session, before + "keep ", continuous).text, "t");
+  }
 });
 
 test("逐字母可从正确前缀开始，按原文大小写显示，重复按键不会升级为整词", () => {
@@ -160,7 +259,7 @@ test("连续提示须由手动提示启动，词尾等待分隔符，错误、�
   assert.equal(next.text, "c");
   recordHint(session, next, true);
   assert.equal(session.hintCount, 1);
-  assert.deepEqual([...session.hinted], [0, 2]);
+  assert.deepEqual([...session.hinted], [[0, 0], [2, 2]]);
 });
 
 test("整句对照区分错词、漏词和多词，重复词只命中指定位置", () => {

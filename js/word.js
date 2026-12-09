@@ -1,7 +1,7 @@
 import {
   matchTerm, insertedAt, scanLimit, findTrigger, isCurrentAnswer,
   tokenize, compare, startPractice, nextHint, followHint, recordHint, hintPassed, colorPlan
-} from "./practice.js?v=5";
+} from "./practice.js?v=6";
 import { decodeColor, hintStamp, makeMark, originalColor, parseMark, rgb } from "./marks.js";
 
 const tag = "dictation-hint";
@@ -194,16 +194,16 @@ async function cleanForSharing(context, features, hints) {
 async function paint(context, session, answer, settings, result) {
   const { desktopColors } = session.features;
   const tokens = result?.actual ?? tokenize(answer.text, settings.punctuationCounts);
-  const plan = colorPlan(session, tokens, settings, result);
+  const plan = colorPlan(session, tokens, settings, result, answer.text.length);
   const errors = new Set([...(result?.extra ?? []), ...(result?.wrong ?? []).map(pair => pair.actual)]);
   const markTag = index => errors.has(index) ? errorMark : hintMark;
   // 重新定位变长的单词、切换提示色或改标为错词前，先还原本轮对应的标记。
   const outdated = new Map();
   for (const [index, mark] of session.painted) {
     const token = tokens[index];
-    if (!settings.markHinted || !settings.compareOnSubmit || (token &&
-        (mark.start !== token.start || mark.text !== token.text ||
-         mark.color !== plan.get(index) || mark.tag !== markTag(index)))) {
+    if (!settings.markHinted || !settings.compareOnSubmit || !token ||
+        mark.start !== token.start || mark.text !== token.text ||
+        mark.color !== plan.get(index) || mark.tag !== markTag(index)) {
       outdated.set(mark.id, index);
     }
   }
@@ -221,11 +221,6 @@ async function paint(context, session, answer, settings, result) {
   for (const [index, color] of plan) {
     const token = tokens[index];
     if (!token || session.painted.has(index)) continue;
-    // 首字母输入即清除灰字，单词仍在逐键输入时等拼完再标色，避免把后续文字染色。
-    if (!result && !token.cjk && token.end === answer.text.length) {
-      const expected = tokenize(session.definition, settings.punctuationCounts)[index];
-      if (expected && token.key.length < expected.key.length) continue;
-    }
     changes.set(token.start, { index, token, color });
   }
   if (!changes.size) return true;
@@ -370,7 +365,7 @@ export function createWordBridge(view, host = globalThis) {
     const behind = revision !== editRevision;
     if (behind && !control) return;
     const next = !edited && answer && (behind
-      ? { index: visible.index, pausedAt: answer.text }
+      ? { index: visible.index, actualIndex: visible.actualIndex, pausedAt: answer.text }
       : followHint(session, answer.text, settings));
     if (!next?.text) {
       if (control) {
