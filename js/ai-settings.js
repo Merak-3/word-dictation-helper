@@ -20,6 +20,8 @@ export function providerPrompt(key) {
     : "认不出这个密钥，请在下拉框里选服务商";
 }
 
+export const emptyLibrary = "词库是空的，请先导入词条";
+
 export function validateTopicText(text) {
   if (typeof text !== "string" || !text.trim()) throw new Error("请选中题目，或把光标放在有题目的段落。");
   // 按 Unicode 字符计数，长选区无需拆成完整的字符数组。

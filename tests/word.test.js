@@ -39,14 +39,14 @@ async function economics(options) {
 const marketNotes = "\rmarket failure：市场未能有效配置资源。\r1. monopoly\r2. externalities" +
   "\r3. public goods\r4. information asymmetry";
 
-const knownTopic = { topics: ["market failure"], inLibrary: [true] };
+const knownTopic = { topics: ["market failure"], confidence: "high" };
 async function topicSetup(options, recognize = async () => knownTopic) {
   const model = await economics(options);
   const requests = [], busy = [];
   Object.assign(model.view, {
     identifyTopic(text) { requests.push(text); return recognize(text); },
     topicBusy(value) { busy.push(value); },
-    topicResult(line, outside, moved) { this.topic = { line, outside, moved }; }
+    topicResult(line, moved) { this.topic = { line, moved }; }
   });
   return { ...model, requests, busy };
 }
@@ -62,7 +62,7 @@ test("识别跨段选区只发送题目，在末段后写普通笔记并去重�
   await press("Ctrl+Alt+Shift+T");
   assert.deepEqual(requests, [question]);
   assert.deepEqual(busy, [true, false]);
-  assert.deepEqual(view.topic, { line, outside: false, moved: false });
+  assert.deepEqual(view.topic, { line, moved: false });
   assert.equal(state.caret, first.indexOf(question));
   assert.equal(state.selection, state.caret + question.length);
   assert.equal(state.selections, 0);
@@ -79,22 +79,54 @@ test("识别跨段选区只发送题目，在末段后写普通笔记并去重�
   assert.equal(state.text, first + "\r" + line + marketNotes + "\r下一题");
 });
 
-test("光标取整段，整段选区带段落标记时不越过下一段，两个 topic 逐个标注词库外", async () => {
+test("光标取整段，整段选区带段落标记时不越过下一段，两个 topic 按顺序写入", async () => {
   const question = "为什么私人收益与社会收益存在差异？", prefix = "之前的题\r";
   for (const selected of [false, true]) {
-    const initial = prefix + question + "\rTopic：我的旧笔记";
+    const initial = prefix + question + "\r我的旧笔记";
     const { state, bridge, view, requests } = await topicSetup({ initial, events: false }, async () => ({
-      topics: ["externalities", "social benefit"], inLibrary: [true, false]
+      topics: ["externalities", "market failure"], confidence: "high"
     }));
     state.caret = prefix.length + (selected ? 0 : 3);
-    if (selected) state.selection = initial.indexOf("Topic");
+    if (selected) state.selection = initial.indexOf("我的旧笔记");
     await bridge.command("topic");
     assert.deepEqual(requests, [question]);
-    const line = "Topic：externalities；social benefit（词库外）";
-    assert.equal(state.text, prefix + question + "\r" + line + "\rTopic：我的旧笔记");
-    assert.deepEqual(view.topic, { line, outside: true, moved: false });
+    const line = "Topic：externalities；market failure";
+    assert.equal(state.text, prefix + question + "\r" + line + "\r我的旧笔记");
+    assert.deepEqual(view.topic, { line, moved: false });
     assert.equal(state.tracked.size, 1); // 兼容模式的基线仍在。
     bridge.stopPolling();
+  }
+});
+
+test("低把握写入同样的面板和正文提示，两种 Topic 开头都保留已有笔记", async () => {
+  for (const confidence of ["low", "high"]) {
+    let result = { ...knownTopic, confidence };
+    const { state, view, bridge } = await topicSetup({ initial: "题目\r下一题" }, async () => result);
+    state.caret = 1;
+    const line = confidence === "low" ? "Topic（把握不大）：market failure" : "Topic：market failure";
+    await bridge.command("topic");
+    assert.deepEqual(view.topic, { line, moved: false });
+    result = { topics: ["monopoly"], confidence: confidence === "low" ? "high" : "low" };
+    await bridge.command("topic");
+    assert.equal(state.text, "题目\r" + line + "\r下一题");
+    assert.equal(state.insertedParagraphs.length, 1);
+    assert.equal(state.tracked.size, 0);
+  }
+});
+
+test("空词库不请求，没匹配时只在面板提示并释放范围", async () => {
+  for (const empty of [false, true]) {
+    const initial = "无关的题目";
+    const { state, view, bridge, requests, busy } = await topicSetup({ initial },
+      async () => ({ topics: [], confidence: "low" }));
+    if (empty) view.entries = () => [];
+    await bridge.command("topic");
+    assert.deepEqual(requests, empty ? [] : [initial]);
+    assert.equal(view.topic.line, empty ? "词库是空的，请先导入词条" : "词库里没有对得上的 topic，可能这部分内容还没加进词库");
+    assert.equal(state.text, initial);
+    assert.equal(state.insertedParagraphs.length, 0);
+    assert.equal(state.tracked.size, 0);
+    assert.deepEqual(busy, [true, false]);
   }
 });
 
@@ -124,7 +156,7 @@ test("AI 等待期间可继续输入，不并发请求，移到相同文字或�
     assert.deepEqual(busy, [true, false]);
     assert.equal(state.text, edited, mode);
     assert.equal(state.tracked.size, 0);
-    assert.deepEqual(view.topic, { line: "Topic：market failure", outside: false, moved: true }, mode);
+    assert.deepEqual(view.topic, { line: "Topic：market failure", moved: true }, mode);
   }
 });
 

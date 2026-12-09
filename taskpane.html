@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="style.css?v=13">
   <!-- Word 的任务窗格与快捷键运行时共用此页。 -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <script type="module" src="js/panel.js?v=13"></script>
+  <script type="module" src="js/panel.js?v=14"></script>
 </head>
 <body class="pane">
   <header class="pane-head">
@@ -77,7 +77,7 @@
       </div>
       <section class="practice-tool" aria-labelledby="topic-title">
         <h3 id="topic-title">这道题考什么？</h3>
-        <p>选中题目，或把光标放在题目所在段落。AI 会在下方写出一两个关键词。</p>
+        <p>选中题目，或把光标放在题目所在段落。AI 只从词库中选一两个词条，找不到匹配项时不写入正文。</p>
         <button id="topic" class="wide" disabled>识别 topic</button>
       </section>
       <section class="practice-tool" aria-labelledby="explain-title">
@@ -193,7 +193,7 @@
       <p class="minor">以上练习设置自动保存在本机。</p>
       <form id="ai-settings" autocomplete="off" aria-labelledby="ai-title">
         <h3 id="ai-title">AI 识别</h3>
-        <p class="minor">选中的题目和词库词条名会发送给你选的 AI 服务商用于识别；密钥只保存在这台电脑的插件里。未选中时发送光标所在整段。每个词条还会附上简短解释。</p>
+        <p class="minor">识别时会把题目和全部词条的名称、简短解释及组成部分发给你选的 AI 服务商。未选中文字时发送光标所在整段。密钥只保存在这台电脑的插件里。</p>
         <div class="group">
           <div class="row between">
             <label for="ai-key">API 密钥</label>

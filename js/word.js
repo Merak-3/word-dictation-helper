@@ -3,7 +3,7 @@ import {
   tokenize, compare, startPractice, nextHint, followHint, recordHint, hintPassed, colorPlan
 } from "./practice.js?v=13";
 import { findExplanation, explanationParagraphs } from "./explain.js?v=13";
-import { validateTopicText } from "./ai-settings.js?v=13";
+import { emptyLibrary, validateTopicText } from "./ai-settings.js?v=14";
 import { decodeColor, hintStamp, makeMark, originalColor, parseMark, rgb } from "./marks.js";
 import { createShortcutEditor } from "./shortcut-editor.js?v=13";
 
@@ -641,6 +641,7 @@ export function createWordBridge(view, host = globalThis) {
     identifying = true;
     view.topicBusy(true);
     try {
+      if (!view.entries().length) return view.topicResult(emptyLibrary, false);
       let question;
       await enqueue(wordStep("读取题目", async context => {
         topicRange = context.document.getSelection().getRange("Whole").track();
@@ -658,8 +659,9 @@ export function createWordBridge(view, host = globalThis) {
       // 请求期间不占用 Word.run 或队列。服务商错误由面板处理，不能进入 Word 的诊断日志。
       const result = await view.identifyTopic(question.text);
       if (!result) return;
-      const { topics, inLibrary } = result;
-      const line = "Topic：" + topics.map((term, i) => term + (inLibrary[i] ? "" : "（词库外）")).join("；");
+      const { topics, confidence } = result;
+      if (!topics.length) return view.topicResult("词库里没有对得上的 topic，可能这部分内容还没加进词库", false);
+      const line = (confidence === "low" ? "Topic（把握不大）：" : "Topic：") + topics.join("；");
       let moved = false;
       await enqueue(wordStep("写出 topic", async context => {
         const original = topicRange.paragraphs.getLast();
@@ -683,12 +685,12 @@ export function createWordBridge(view, host = globalThis) {
           moved = true;
           return;
         }
-        if (!next.isNullObject && next.text === line) return;
+        if (!next.isNullObject && /^Topic(?:（把握不大）)?：/u.test(next.text)) return;
         const note = paragraph.insertParagraph(line, "After");
         if (paragraph.style) note.style = paragraph.style;
         await context.sync();
       }), "topic");
-      view.topicResult(line, inLibrary.includes(false), moved);
+      view.topicResult(line, moved);
     } finally {
       if (topicRange) {
         await enqueue(wordStep("释放题目范围", async context => {

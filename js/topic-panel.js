@@ -1,5 +1,5 @@
-import { DEFAULT_MODELS, detectProvider, normalizeKey, openAISettings, providerPrompt } from "./ai-settings.js?v=13";
-import { identifyTopic } from "./ai-topic.js?v=13";
+import { DEFAULT_MODELS, detectProvider, normalizeKey, openAISettings, providerPrompt } from "./ai-settings.js?v=14";
+import { identifyTopic } from "./ai-topic.js?v=14";
 
 export function createTopicPanel({ path, entries, openSettings }) {
   const $ = id => document.getElementById(id);
@@ -126,10 +126,8 @@ export function createTopicPanel({ path, entries, openSettings }) {
       return null;
     }
   }
-  function topicResult(line, outside, moved) {
-    const detail = (moved ? "题目或光标位置已变，未写入正文。" : "") +
-      (outside ? "可以把词库外的关键词加进词库。" : "");
-    result(line, detail);
+  function topicResult(line, moved) {
+    result(line, moved ? "题目或光标位置已变，未写入正文。" : "");
   }
   return { identifyTopic: request, topicBusy, topicResult, hideKey: () => showKey(false) };
 }
