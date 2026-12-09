@@ -1,6 +1,6 @@
-import { termKey } from "./practice.js";
-import { defaults, makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js";
-import { createWordBridge } from "./word.js?v=2";
+import { termKey } from "./practice.js?v=3";
+import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=3";
+import { createWordBridge } from "./word.js?v=3";
 import { download } from "./download.js";
 
 const $ = id => document.getElementById(id);
@@ -288,13 +288,15 @@ $("json").onclick = () => exportFile(true);
 $("select-all").onclick = () => { $("raw-backup").focus(); $("raw-backup").select(); };
 
 function showSettings() {
-  for (const key of Object.keys(defaults)) {
-    const field = $(key), prop = field.type === "checkbox" ? "checked" : "value";
-    field[prop] = data.settings[key];
+  for (const field of document.querySelectorAll("#settings input")) {
+    const key = field.name || field.id;
+    const prop = field.type === "checkbox" ? "checked" : "value";
+    if (field.type === "radio") field.checked = data.settings[key] === field.value;
+    else field[prop] = data.settings[key];
     field.onchange = () => {
       data.settings[key] = field[prop];
       save();
-      word.settingsChanged();
+      word.settingsChanged(key);
     };
   }
 }

@@ -1,6 +1,7 @@
-import { termKey } from "./practice.js";
+import { termKey } from "./practice.js?v=3";
 
 export const defaults = Object.freeze({
+  hintMode: "firstLetter",
   markHinted: true, compareOnSubmit: true, punctuationCounts: false,
   hintedColor: "#e58219", errorColor: "#d63638", hintColor: "#b0b6c0"
 });
@@ -22,8 +23,12 @@ function readSettings(raw) {
   for (const [key, fallback] of Object.entries(defaults)) {
     const value = raw?.[key];
     if (value === undefined) continue;
-    if (typeof value !== typeof fallback ||
-        (typeof value === "string" && !/^#[0-9a-f]{6}$/i.test(value))) {
+    if (key === "hintMode") {
+      if (!["firstLetter", "wholeWord", "letterByLetter"].includes(value)) {
+        throw new Error("备份中的提示方式无效。");
+      }
+    } else if (typeof value !== typeof fallback ||
+               (typeof value === "string" && !/^#[0-9a-f]{6}$/i.test(value))) {
       throw new Error("备份中的颜色或开关设置无效。");
     }
     settings[key] = value;

@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>默写助手</title>
   <link rel="icon" href="assets/icon-32.png">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
   <!-- Word 的任务窗格与快捷键运行时共用此页。 -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <script type="module" src="js/panel.js?v=2"></script>
+  <script type="module" src="js/panel.js?v=3"></script>
 </head>
 <body class="pane">
   <header class="pane-head">
@@ -130,6 +130,20 @@
     </section>
     <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
       <h2>练习设置</h2>
+      <fieldset class="hint-modes">
+        <legend>提示方式</legend>
+        <div class="group">
+          <label class="setting hint-option">
+            <input type="radio" name="hintMode" value="firstLetter" checked>
+            <span>首字母<small>按一次看首字母，再按一次看整个词。</small></span>
+          </label>
+          <label class="setting hint-option">
+            <input type="radio" name="hintMode" value="wholeWord">
+            <span>整个词<small>按一次就显示整个词。</small></span>
+          </label>
+        </div>
+      </fieldset>
+      <h3>对照与标记</h3>
       <div class="group">
         <label class="setting">标记靠提示写出的词<input type="checkbox" role="switch" id="markHinted"></label>
         <label class="setting">交卷时整句对照<input type="checkbox" role="switch" id="compareOnSubmit"></label>

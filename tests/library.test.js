@@ -44,12 +44,27 @@ test("JSON 和本机存储完整保留词库、开关与颜色", () => {
   const library = openLibrary(host, "local");
   assert.deepEqual(library.data.settings, defaults);
   library.data.entries.push(makeEntry("apple", "apple", { attempts: 4, lastScore: 0.8, hints: 2 }));
-  Object.assign(library.data.settings, { errorColor: "#aa3355", markHinted: false });
+  Object.assign(library.data.settings, { hintMode: "wholeWord", errorColor: "#aa3355", markHinted: false });
   assert.equal(library.save(), "");
   assert.deepEqual(openLibrary(host, "local").data, library.data);
   assert.deepEqual(readBackup(JSON.stringify(library.data)), library.data);
   assert.throws(() => readBackup('{"version":1,"entries":[],"settings":{"hintColor":"red"}}'));
   assert.throws(() => readBackup("{}"));
+});
+
+test("旧词库和备份默认使用首字母，提示方式只接受约定的值", () => {
+  const backup = settings => JSON.stringify({ version: 1, entries: [makeEntry("a", "b")], settings });
+  const old = backup({ hintColor: "#303030", markHinted: false });
+  const library = openLibrary({ localStorage: { getItem: () => old } }, "local");
+  assert.equal(library.warning, "");
+  assert.equal(library.data.entries[0].term, "a");
+  assert.deepEqual(library.data.settings, { ...defaults, hintMode: "firstLetter", hintColor: "#303030", markHinted: false });
+  for (const hintMode of ["firstLetter", "wholeWord", "letterByLetter"]) {
+    assert.equal(readBackup(backup({ hintMode })).settings.hintMode, hintMode);
+  }
+  for (const hintMode of ["#112233", "other", true, null]) {
+    assert.throws(() => readBackup(backup({ hintMode })), /提示方式/);
+  }
 });
 
 test("存储不可用、配额不足和损坏的旧数据不会导致崩溃或覆盖旧值", () => {

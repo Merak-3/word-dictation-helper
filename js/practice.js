@@ -62,11 +62,11 @@ export function startPractice(entry) {
 }
 
 // The caller commits the new state only once Word has inserted the control.
-export function nextHint(session, answer, punctuationCounts = false) {
+export function nextHint(session, answer, { punctuationCounts = false, hintMode = "firstLetter" } = {}) {
   const index = tokenize(answer, punctuationCounts).length;
   const token = tokenize(session.definition, punctuationCounts)[index];
   if (!token) return null;
-  const level = !token.cjk && session.visibleHint?.index === index ? 2 : 1;
+  const level = !token.cjk && (hintMode === "wholeWord" || session.visibleHint?.index === index) ? 2 : 1;
   return { index, level, text: hintText(token, level) };
 }
 

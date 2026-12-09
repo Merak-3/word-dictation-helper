@@ -56,6 +56,41 @@ test("模拟 Word 跨行验收，提示不进入答案，交卷只染当前作�
   assert.ok(!state.text.includes("keeps"));
 });
 
+test("练习中切换提示方式清掉旧灰字，切回首字母后从第一级开始", async () => {
+  const { state, settings, type, commands, bridge } = await setup();
+  await type("apple（");
+  await type("\rOne ");
+  await commands.DictationHint();
+  assert.equal(state.text.slice(state.caret), "a");
+  settings.hintMode = "wholeWord";
+  await bridge.settingsChanged("hintMode");
+  assert.equal(state.text, "apple（\rOne ");
+  await commands.DictationHint();
+  assert.equal(state.text.slice(state.caret), "apple");
+  settings.hintMode = "firstLetter";
+  await bridge.settingsChanged("hintMode");
+  await commands.DictationHint();
+  assert.equal(state.text.slice(state.caret), "a");
+  assert.equal(state.controls.length, 1);
+});
+
+for (const markHinted of [true, false]) {
+  test("整个词首次提示与交卷标色，标记开关 " + markHinted, async () => {
+    const { state, settings, type, commands, view } = await setup();
+    Object.assign(settings, { hintMode: "wholeWord", markHinted });
+    await type("apple（");
+    await type("\rOne ");
+    await commands.DictationHint();
+    assert.equal(state.text.slice(state.caret), "apple");
+    await type("apple");
+    await commands.DictationSubmit();
+    assert.equal(view.results.hintCount, 1);
+    assert.equal(view.results.result.correct, 2);
+    assert.equal(state.text, "apple（\rOne apple");
+    assert.deepEqual(state.colors.slice(-5), Array(5).fill(markHinted ? settings.hintedColor : "#000000"));
+  });
+}
+
 test("快速连按、换词、中文提示和取消均只处理专用控件", async () => {
   const { state, type, view, commands } = await setup();
   const other = { tag: "other", start: 0, end: 0 };

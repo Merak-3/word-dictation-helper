@@ -74,6 +74,18 @@ test("中文只有整字提示，组合字符按完整首字母提示", () => {
   assert.equal(hintText(tokenize("keeps")[0], 2), "keeps");
 });
 
+test("选择整个词时首次与重复提示均为整词，中文两种方式都提示整字", () => {
+  const session = startPractice(apple);
+  const settings = { ...defaults, hintMode: "wholeWord" };
+  const first = nextHint(session, "\rOne ", settings);
+  assert.deepEqual(first, { index: 1, level: 2, text: "apple" });
+  recordHint(session, first);
+  assert.deepEqual(nextHint(session, "\rOne ", settings), first);
+  const chinese = startPractice({ term: "季节", definition: "春天" });
+  assert.equal(nextHint(chinese, "春", settings).text, "天");
+  assert.equal(nextHint(chinese, "春", defaults).text, "天");
+});
+
 test("整句对照区分错词、漏词和多词，重复词只命中指定位置", () => {
   const result = compare(apple.definition, "one pear a day the doctor very away");
   assert.equal(result.correct, 6);

@@ -79,7 +79,7 @@ kbd { background:var(--key); border:1px solid var(--line); box-shadow:0 1px var(
 #solution { white-space:pre-wrap; font-size:16px; color:var(--ink); line-height:1.75 }
 mark { background:#ffe297; color:#583409; border-radius:3px }
 #again { margin-top:10px }
-input:not([type=checkbox],[type=color],[type=file]),textarea,select {
+input:not([type=checkbox],[type=radio],[type=color],[type=file]),textarea,select {
   display:block; width:100%; background:var(--field); border:1px solid var(--line); border-radius:8px;
   margin-top:6px; padding:9px 10px; font-size:14px; font-weight:400;
 }
@@ -101,6 +101,11 @@ input[type=file] { position:absolute; inset:0; opacity:0; width:100%; cursor:poi
 #preview-list { max-height:42vh; overflow:auto; padding:0 12px; border:1px solid var(--line); border-radius:10px; margin:10px 0 16px }
 #preview-list .badge { margin-left:7px }
 #settings h2 { margin-bottom:14px }
+.hint-modes { border:0; margin:0; padding:0; min-width:0 }
+.hint-modes legend { font-weight:650; padding:0; margin-bottom:9px }
+.hint-option { justify-content:flex-start; padding:9px 0; font-weight:550 }
+.hint-option input { flex:none; margin:0; accent-color:var(--primary); width:16px; height:16px; cursor:pointer }
+.hint-option small { display:block; font-size:12px; color:var(--muted); font-weight:400; margin-top:2px }
 .setting { cursor:pointer; min-height:47px }
 input[role=switch] {
   appearance:none; -webkit-appearance:none; flex:none; width:36px; height:21px; background:#8992a4;

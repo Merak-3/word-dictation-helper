@@ -1,6 +1,6 @@
 import {
   matchTerm, insertedAt, tokenize, compare, startPractice, nextHint, recordHint, hintPassed, colorPlan
-} from "./practice.js";
+} from "./practice.js?v=3";
 import { decodeColor, hintStamp, makeMark, originalColor, parseMark, rgb } from "./marks.js";
 
 const tag = "dictation-hint";
@@ -397,7 +397,7 @@ export function createWordBridge(view, host = globalThis) {
       return;
     }
     if (action === "hint") {
-      const hint = nextHint(session, answer.text, settings.punctuationCounts);
+      const hint = nextHint(session, answer.text, settings);
       session.visibleHint = null;
       if (!hint) {
         view.message("已到释义结尾");
@@ -495,6 +495,17 @@ export function createWordBridge(view, host = globalThis) {
     view.connection(events ? "ready" : "poll", warnings.join(""));
   }
 
-  return { connect, command, settingsChanged: () => session && enqueue(ctx => refresh(ctx, true)),
-    stopPolling: () => host.clearInterval(timer) };
+  function settingsChanged(key) {
+    if (!session) return;
+    return enqueue(async context => {
+      if (!session) return;
+      if (key === "hintMode" && session.visibleHint) {
+        await clearHints(context);
+        session.visibleHint = null;
+      }
+      await refresh(context, true);
+    });
+  }
+
+  return { connect, command, settingsChanged, stopPolling: () => host.clearInterval(timer) };
 }
