@@ -106,6 +106,9 @@ input[type=file] { position:absolute; inset:0; opacity:0; width:100%; cursor:poi
 .hint-option { justify-content:flex-start; padding:9px 0; font-weight:550 }
 .hint-option input { flex:none; margin:0; accent-color:var(--primary); width:16px; height:16px; cursor:pointer }
 .hint-option small { display:block; font-size:12px; color:var(--muted); font-weight:400; margin-top:2px }
+.auto-hint { padding:9px 0 }
+.auto-hint:has(:disabled) { color:var(--muted); cursor:default }
+.auto-hint input:disabled { opacity:.45; cursor:default }
 .setting { cursor:pointer; min-height:47px }
 input[role=switch] {
   appearance:none; -webkit-appearance:none; flex:none; width:36px; height:21px; background:#8992a4;

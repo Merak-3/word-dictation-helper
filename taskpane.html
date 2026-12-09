@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>默写助手</title>
   <link rel="icon" href="assets/icon-32.png">
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
   <!-- Word 的任务窗格与快捷键运行时共用此页。 -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <script type="module" src="js/panel.js?v=3"></script>
+  <script type="module" src="js/panel.js?v=4"></script>
 </head>
 <body class="pane">
   <header class="pane-head">
@@ -140,6 +140,13 @@
           <label class="setting hint-option">
             <input type="radio" name="hintMode" value="wholeWord">
             <span>整个词<small>按一次就显示整个词。</small></span>
+          </label>
+          <label class="setting hint-option">
+            <input type="radio" name="hintMode" value="letterByLetter">
+            <span>逐字母<small>按提示键开始。每写对一个字母，就提示下一个。写错时停止。</small></span>
+          </label>
+          <label class="setting auto-hint">空格后自动提示下一个词的首字母
+            <input type="checkbox" role="switch" id="autoHintAfterSpace" disabled>
           </label>
         </div>
       </fieldset>

@@ -1,7 +1,7 @@
-import { termKey } from "./practice.js?v=3";
+import { termKey } from "./practice.js?v=4";
 
 export const defaults = Object.freeze({
-  hintMode: "firstLetter",
+  hintMode: "firstLetter", autoHintAfterSpace: false,
   markHinted: true, compareOnSubmit: true, punctuationCounts: false,
   hintedColor: "#e58219", errorColor: "#d63638", hintColor: "#b0b6c0"
 });

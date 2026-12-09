@@ -5,7 +5,8 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
   let nextId = 0;
   const state = {
     text: initial, caret: initial.length, controls: [], tracked: new Set(), colors: Array(initial.length).fill("#000000"),
-    commands: {}, handlers: {}, selection: null, bookmarks: new Map(), tracking: "Off", revisions: [],
+    commands: {}, handlers: {}, selection: null, selections: 0, replacements: 0,
+    bookmarks: new Map(), tracking: "Off", revisions: [],
     attributes: Array.from(initial.split(""), () => ({}))
   };
   function replace(start, end, text) {
@@ -103,6 +104,15 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
         id: ++nextId, start: range.start, end: range.end, load() {},
         get font() { return new Range(this.start, this.end).font; },
         get text() { return state.text.slice(this.start, this.end); },
+        insertText(text, location) {
+          if (location !== "Replace") throw Error("Unexpected control insertion");
+          const start = this.start;
+          replace(start, this.end, text);
+          this.start = start;
+          this.end = start + text.length;
+          state.replacements++;
+          return new Range(this.start, this.end);
+        },
         getRange(location) {
           if (location === "Content") return new Range(this.start, this.end);
           if (location === "Before") return new Range(this.start);
@@ -117,7 +127,7 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
       state.controls.push(control);
       return control;
     }
-    select() { state.caret = this.start; }
+    select() { state.selections++; state.caret = this.start; }
   }
   const register = key => ({ add(handler) {
     if (failEvents) throw Error("events unavailable");
@@ -134,7 +144,7 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
     onParagraphChanged: register("changed"), onParagraphAdded: register("added"),
     contentControls: { getByTag: tag => ({ items: state.controls.filter(control => control.tag === tag), load() {} }) }
   };
-  const context = { document, sync: async () => {} };
+  const context = { document, sync: async () => { await state.onSync?.(); } };
   const host = {
     Word: { run: async (...args) => args.at(-1)(context) },
     Office: {

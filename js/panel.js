@@ -1,6 +1,6 @@
-import { termKey } from "./practice.js?v=3";
-import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=3";
-import { createWordBridge } from "./word.js?v=3";
+import { termKey } from "./practice.js?v=4";
+import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=4";
+import { createWordBridge } from "./word.js?v=4";
 import { download } from "./download.js";
 
 const $ = id => document.getElementById(id);
@@ -287,6 +287,9 @@ $("csv").onclick = () => exportFile(false);
 $("json").onclick = () => exportFile(true);
 $("select-all").onclick = () => { $("raw-backup").focus(); $("raw-backup").select(); };
 
+function updateAutoHint() {
+  $("autoHintAfterSpace").disabled = data.settings.hintMode !== "letterByLetter";
+}
 function showSettings() {
   for (const field of document.querySelectorAll("#settings input")) {
     const key = field.name || field.id;
@@ -295,10 +298,12 @@ function showSettings() {
     else field[prop] = data.settings[key];
     field.onchange = () => {
       data.settings[key] = field[prop];
+      if (key === "hintMode") updateAutoHint();
       save();
       word.settingsChanged(key);
     };
   }
+  updateAutoHint();
 }
 note("save-warning", library.warning);
 showSettings();

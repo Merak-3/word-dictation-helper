@@ -58,22 +58,74 @@ export function hintText(token, level) {
 
 export function startPractice(entry) {
   return { term: entry.term, definition: entry.definition, hintCount: 0,
-    hinted: new Set(), visibleHint: null };
+    hinted: new Set(), visibleHint: null, following: null };
+}
+
+// 英文词尾的撇号或连字符可能是单词的一部分（如 don' 和 well-）。
+// 分词会剥掉末尾标点，判断前缀时要保留光标前的原文和组合音标。
+function letterAt(expected, actual, answer, index) {
+  const target = expected[index];
+  if (!target) return null;
+  const word = actual[index];
+  let text = hintText(target, 1);
+  if (word) {
+    const prefix = answer.slice(word.start);
+    if (word.cjk || target.cjk || !target.key.startsWith(prefix.normalize("NFC").toLowerCase())) {
+      return { mismatch: true };
+    }
+    const letters = /\P{M}\p{M}*|\p{M}+/gu;
+    text = target.text.match(letters)[prefix.match(letters).length];
+    if (!text) return { mismatch: true };
+  }
+  return { index, level: 1, text, follow: true };
 }
 
 // The caller commits the new state only once Word has inserted the control.
 export function nextHint(session, answer, { punctuationCounts = false, hintMode = "firstLetter" } = {}) {
-  const index = tokenize(answer, punctuationCounts).length;
-  const token = tokenize(session.definition, punctuationCounts)[index];
+  const actual = tokenize(answer, punctuationCounts);
+  const expected = tokenize(session.definition, punctuationCounts);
+  const index = actual.length;
+  if (hintMode === "letterByLetter") {
+    const last = actual.at(-1);
+    if (last && !last.cjk && expected[index - 1] && last.key !== expected[index - 1].key) {
+      const partial = letterAt(expected, actual, answer, index - 1);
+      if (last.end === answer.length || !partial.mismatch) return partial;
+    }
+    return letterAt(expected, actual, answer, index);
+  }
+  const token = expected[index];
   if (!token) return null;
   const level = !token.cjk && (hintMode === "wholeWord" || session.visibleHint?.index === index) ? 2 : 1;
   return { index, level, text: hintText(token, level) };
 }
 
-export function recordHint(session, hint) {
+// 只有手动提示才能启动跟随。一次事件可能合并了若干次输入，逐词检查中间
+// 的内容，跳过已拼完的词。仅等分隔符时不显示灰字，打错或到末尾就结束。
+export function followHint(session, answer, { hintMode, punctuationCounts, autoHintAfterSpace }) {
+  const previous = session.following;
+  if (!previous || hintMode !== "letterByLetter") return null;
+  if (previous.pausedAt !== undefined && !answer.startsWith(previous.pausedAt)) return null;
+  if (previous.waitingForSpace && (!autoHintAfterSpace || !answer.startsWith(previous.waitingForSpace))) return null;
+  const expected = tokenize(session.definition, punctuationCounts);
+  const actual = tokenize(answer, punctuationCounts);
+  let index = previous.index;
+  if (actual.length < index) return null;
+  while (actual[index] && actual[index].key === expected[index]?.key) {
+    if (!autoHintAfterSpace || !expected[index + 1]) return null;
+    if (actual[index].end === answer.length) return { index, waitingForSpace: answer };
+    if (actual[index + 1]?.start === actual[index].end) return null;
+    index++;
+  }
+  if (index < actual.length - 1) return null;
+  const hint = letterAt(expected, actual, answer, index);
+  return hint?.mismatch ? null : hint;
+}
+
+export function recordHint(session, hint, automatic = false) {
   session.visibleHint = hint;
+  session.following = hint.follow ? hint : null;
   session.hinted.add(hint.index);
-  session.hintCount++;
+  if (!automatic) session.hintCount++;
 }
 
 export function hintPassed(session, answer, punctuationCounts = false) {

@@ -5,6 +5,8 @@ import { defaults, makeEntry } from "../js/library.js";
 import { wordHost } from "./support/word-host.js";
 
 const marks = state => state.controls.filter(control => control.tag?.startsWith("dictation-mark-"));
+const hints = state => state.controls.filter(control => control.tag === "dictation-hint");
+const beforeKeeps = "\rOne apple a day ";
 
 async function setup(options) {
   const model = wordHost(options);
@@ -20,6 +22,218 @@ async function setup(options) {
   await bridge.connect();
   return { ...model, settings, view, bridge, commands: model.state.commands };
 }
+
+async function letterPractice(autoHintAfterSpace = false, options) {
+  const model = await setup(options);
+  Object.assign(model.settings, { hintMode: "letterByLetter", autoHintAfterSpace });
+  await model.type("apple（");
+  await model.type(beforeKeeps);
+  assert.equal(hints(model.state).length, 0);
+  return model;
+}
+
+test("逐字母 k → e → e → p → s，原控件内更新，词尾清除，默认不接续", async () => {
+  const { state, commands, type, change, view, settings } = await letterPractice();
+  const start = state.text;
+  await commands.DictationHint();
+  const [control] = hints(state);
+  let typed = "";
+  for (const letter of "keeps") {
+    assert.deepEqual(hints(state), [control]);
+    assert.equal(state.text, start + typed + letter);
+    assert.equal(state.caret, control.start);
+    assert.equal(control.text, letter);
+    assert.equal(state.colors.at(-1), settings.hintColor);
+    await change(); // 插件自身的写入也会产生段落事件。
+    await type(letter);
+    typed += letter;
+  }
+  assert.equal(state.replacements, 3);
+  assert.equal(state.selections, 1);
+  assert.equal(hints(state).length, 0);
+  await type(" ");
+  assert.equal(state.text, start + "keeps ");
+  await commands.DictationSubmit();
+  assert.equal(view.results.hintCount, 1);
+  assert.equal(view.results.result.correct, 5);
+  assert.deepEqual(marks(state).map(control => control.text), ["keeps"]);
+  assert.equal(marks(state)[0].font.color, settings.hintedColor);
+});
+
+test("逐字母打错立刻停止，改正不自行重启，手动重启从当前前缀继续", async () => {
+  const { state, commands, type, change, replace, view } = await letterPractice(true);
+  const start = state.text;
+  await commands.DictationHint();
+  await type("k");
+  await type("a");
+  assert.equal(state.text, start + "ka");
+  assert.equal(hints(state).length, 0);
+  await commands.DictationHint();
+  assert.equal(view.notice, "当前词与释义不符");
+  assert.equal(view.current.hintCount, 1);
+  assert.equal(hints(state).length, 0);
+  replace(state.caret - 1, state.caret, "e");
+  await change();
+  assert.equal(state.text, start + "ke");
+  await commands.DictationHint();
+  assert.equal(state.text.slice(state.caret), "e");
+  await type("e");
+  assert.equal(state.text.slice(state.caret), "p");
+  assert.equal(view.current.hintCount, 2);
+});
+
+for (const markHinted of [true, false]) {
+  test("自动提示接续 the 并在末尾停止，按开关标记实际提示过的词 " + markHinted, async () => {
+    const { state, commands, type, settings, view } = await letterPractice(true);
+    settings.markHinted = markHinted;
+    await commands.DictationHint();
+    await type("keeps");
+    assert.equal(hints(state).length, 0);
+    await type(" ");
+    assert.equal(state.text.slice(state.caret), "t");
+    await type("t");
+    assert.equal(state.text.slice(state.caret), "h");
+    await type("he doctor a");
+    assert.equal(state.text.slice(state.caret), "w");
+    await type("way ");
+    assert.equal(hints(state).length, 0);
+    await commands.DictationHint();
+    assert.equal(view.notice, "已到释义结尾");
+    await commands.DictationSubmit();
+    assert.equal(view.results.result.correct, 8);
+    assert.equal(view.results.hintCount, 1);
+    assert.deepEqual(marks(state).map(control => control.text), markHinted ? ["keeps", "the", "away"] : []);
+    await commands.DictationCancel();
+    assert.equal(state.controls.length, 0);
+    assert.equal(state.text, "apple（" + beforeKeeps + "keeps the doctor away ");
+  });
+}
+
+test("连续输入合并处理，灰字始终在光标后，保留后文并忽略过期的刷新", async () => {
+  const model = await setup({ initial: "原有后文" });
+  const { state, commands, type, settings, change, replace } = model;
+  Object.assign(settings, { hintMode: "letterByLetter", autoHintAfterSpace: true });
+  state.caret = 0;
+  await type("apple（");
+  await type(beforeKeeps);
+  await commands.DictationHint();
+  await Promise.all([type("k"), type("e"), type("e")]);
+  assert.equal(state.text.slice(state.caret), "p原有后文");
+  const previous = state.replacements;
+  let pending, syncs = 0;
+  state.onSync = () => {
+    // 在读取答案的批次中，用户已经输入了余下字母和新词的开头。
+    if (++syncs !== 2) return;
+    replace(state.caret, state.caret, "s th");
+    pending = change();
+  };
+  await type("p");
+  await pending;
+  assert.equal(state.replacements, previous); // 落后的那一帧已撤下，没有写入过时的 s。
+  assert.equal(state.text, "apple（" + beforeKeeps + "keeps the原有后文");
+  assert.equal(state.text.slice(state.caret), "e原有后文");
+  assert.equal(state.selections, 2); // 停顿后只在最新光标处重新建立一次灰字。
+  await commands.DictationCancel();
+  assert.equal(state.text, "apple（" + beforeKeeps + "keeps th原有后文");
+  assert.equal(state.controls.length, 0);
+});
+
+test("移动光标或选中文字后不把灰字移入正文，不改变选区", async () => {
+  for (const select of [true, false]) {
+    const { state, commands, type, change } = await letterPractice(true);
+    await commands.DictationHint();
+    await type("ke");
+    const expected = state.text.slice(0, state.caret);
+    state.caret--;
+    if (select) state.selection = state.caret + 1;
+    const before = state.caret;
+    await change();
+    assert.equal(state.text, expected);
+    assert.equal(state.caret, before);
+    assert.equal(state.selections, 1);
+    assert.equal(hints(state).length, 0);
+  }
+});
+
+test("逐字母提示被改写时保留用户内容，被手动删除时不再重建", async () => {
+  for (const edit of [true, false]) {
+    const { state, commands, type, change, replace, view } = await letterPractice(true);
+    const original = state.text;
+    await commands.DictationHint();
+    const [control] = hints(state);
+    if (edit) replace(control.start, control.end, "改");
+    else control.delete(false);
+    await change();
+    assert.equal(state.text, original + (edit ? "改" : ""));
+    if (edit) assert.match(view.notice, /保留手动编辑/);
+    await type("k");
+    assert.equal(hints(state).length, 0);
+  }
+});
+
+test("逐字母尚未拼完就交卷，排除灰字，错误色优先，关闭对照时不留标记", async () => {
+  for (const compareOnSubmit of [true, false]) {
+    const { state, commands, settings, type, view } = await letterPractice(true);
+    settings.compareOnSubmit = compareOnSubmit;
+    await commands.DictationHint();
+    await type("ke");
+    assert.equal(state.text.slice(state.caret), "e");
+    await commands.DictationSubmit();
+    assert.equal(state.text, "apple（" + beforeKeeps + "ke");
+    assert.equal(view.current, null);
+    assert.equal(hints(state).length, 0);
+    if (compareOnSubmit) {
+      assert.equal(view.results.result.actual.at(-1).text, "ke");
+      assert.equal(marks(state)[0].font.color, settings.errorColor);
+    } else {
+      assert.equal(view.results, undefined);
+      assert.equal(marks(state).length, 0);
+    }
+  }
+});
+
+test("自动提示等空格时关闭开关、切换方式、交卷、清理或开始新词条都会结束跟随", async () => {
+  for (const end of ["autoHintAfterSpace", "hintMode", "submit", "clean", "cancel", "new"]) {
+    const { state, bridge, settings, type, view } = await letterPractice(true);
+    await bridge.command("hint");
+    await type("keeps");
+    if (end === "new") {
+      await type("\r春天（");
+      assert.equal(view.current.term, "春天");
+    } else if (end in settings) {
+      const original = settings[end];
+      settings[end] = end === "hintMode" ? "wholeWord" : false;
+      await bridge.settingsChanged(end);
+      settings[end] = original;
+      await bridge.settingsChanged(end);
+    } else await bridge.command(end);
+    await type(" ");
+    assert.equal(hints(state).length, 0, end);
+  }
+});
+
+test("兼容模式换行后自动跟随，切换到中文按整字提示，取消后没有残留", async () => {
+  const { state, bridge, type, view } = await letterPractice(true, { events: false });
+  await bridge.command("hint");
+  await type("keeps");
+  await type("\r");
+  assert.equal(state.text.slice(state.caret), "t");
+  await type("th");
+  assert.equal(state.text.slice(state.caret), "e");
+  await type(" 春天（");
+  assert.equal(view.current.term, "春天");
+  assert.equal(hints(state).length, 0);
+  await bridge.command("hint");
+  assert.equal(state.text.slice(state.caret), "春");
+  await type("春");
+  assert.equal(hints(state).length, 0);
+  await bridge.command("hint");
+  assert.equal(state.text.slice(state.caret), "风");
+  await bridge.command("cancel");
+  assert.equal(state.controls.length, 0);
+  assert.ok(state.text.endsWith("春天（春"));
+  bridge.stopPolling();
+});
 
 test("模拟 Word 跨行验收，提示不进入答案，交卷只染当前作答", async () => {
   const { state, type, view, commands, change } = await setup({ initial: "apple（旧答案\r" });

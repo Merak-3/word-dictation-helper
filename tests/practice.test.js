@@ -2,13 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  matchTerm, insertedAt, tokenize, compare, hintText, startPractice, nextHint, recordHint, hintPassed, colorPlan
+  matchTerm, insertedAt, tokenize, compare, hintText, startPractice, nextHint, followHint, recordHint, hintPassed, colorPlan
 } from "../js/practice.js";
 import { parseEntries, defaults } from "../js/library.js";
 
 const entries = parseEntries(readFileSync(new URL("../sample.csv", import.meta.url), "utf8"), "csv");
 const apple = entries.find(row => row.term === "apple");
 const words = (text, punctuation) => tokenize(text, punctuation).map(token => token.text);
+const letters = { ...defaults, hintMode: "letterByLetter" };
+const continuous = { ...letters, autoHintAfterSpace: true };
 
 test("匹配最长词条，要求行首、空白或标点和紧邻的左括号", () => {
   for (const text of ["nEW yOrK(", "New York（", "…NEW YORK（", "abc\nNew York("]) {
@@ -84,6 +86,56 @@ test("选择整个词时首次与重复提示均为整词，中文两种方式�
   const chinese = startPractice({ term: "季节", definition: "春天" });
   assert.equal(nextHint(chinese, "春", settings).text, "天");
   assert.equal(nextHint(chinese, "春", defaults).text, "天");
+});
+
+test("逐字母可从正确前缀开始，按原文大小写显示，重复按键不会升级为整词", () => {
+  const session = startPractice(apple);
+  const start = "\rOne apple a day ";
+  for (const [typed, expected] of [["", "k"], ["K", "e"], ["ke", "e"], ["KEe", "p"], ["keep", "s"]]) {
+    const hint = nextHint(session, start + typed, letters);
+    assert.equal(hint.index, 4);
+    assert.equal(hint.text, expected);
+    recordHint(session, hint);
+    assert.equal(nextHint(session, start + typed, letters).text, expected);
+  }
+  assert.equal(nextHint(session, start + "ka", letters).mismatch, true);
+  assert.equal(nextHint(session, start + "keeps", letters).text, "t");
+  assert.equal(nextHint(session, apple.definition, letters), null);
+});
+
+test("逐字母保留组合字符与词内标点，中文直接显示完整的字", () => {
+  const session = startPractice({ term: "a", definition: "École don't well-known 𠀀春" });
+  for (const [typed, expected] of [["", "É"], ["e\u0301", "c"], ["École don", "'"],
+    ["École don'", "t"], ["École don't well-", "k"], ["École don't well-known ", "𠀀"],
+    ["École don't well-known 𠀀", "春"]]) {
+    assert.equal(nextHint(session, typed, letters).text, expected);
+  }
+  const punctuation = startPractice({ term: "a", definition: "Hello, World!" });
+  assert.equal(nextHint(punctuation, "hello", { ...letters, punctuationCounts: true }).text, ",");
+  assert.equal(nextHint(punctuation, "hello, ", letters).text, "W");
+});
+
+test("连续提示须由手动提示启动，词尾等待分隔符，错误、中断和最后一个词均停止", () => {
+  const session = startPractice({ term: "a", definition: "keeps the doctor away" });
+  assert.equal(followHint(session, "keeps ", continuous), null);
+  recordHint(session, nextHint(session, "", continuous));
+  assert.equal(followHint(session, "k", continuous).text, "e");
+  for (const text of ["ka", "ka ", "keep ", "keepsx", "keeps thx ", "keeps the doctor away"]) {
+    assert.equal(followHint(session, text, continuous), null, text);
+  }
+  assert.equal(followHint(session, "keeps ", letters), null);
+  assert.equal(followHint(session, "keeps ", defaults), null);
+  session.following = followHint(session, "keeps", continuous);
+  assert.equal(session.following.waitingForSpace, "keeps");
+  assert.equal(followHint(session, "kee", continuous), null);
+  for (const separator of [" ", "\t", "\r", "\u00a0", ", "]) {
+    assert.equal(followHint(session, "keeps" + separator, continuous).text, "t");
+  }
+  const next = followHint(session, "keeps the do", continuous);
+  assert.equal(next.text, "c");
+  recordHint(session, next, true);
+  assert.equal(session.hintCount, 1);
+  assert.deepEqual([...session.hinted], [0, 2]);
 });
 
 test("整句对照区分错词、漏词和多词，重复词只命中指定位置", () => {

@@ -67,6 +67,18 @@ test("旧词库和备份默认使用首字母，提示方式只接受约定的�
   }
 });
 
+test("逐字母自动提示默认关闭，开启后可从本机存储和 JSON 恢复", () => {
+  let raw = JSON.stringify({ version: 1, entries: [], settings: { hintMode: "letterByLetter" } });
+  const host = { localStorage: { getItem: () => raw, setItem: (_, text) => { raw = text; } } };
+  const library = openLibrary(host, "local");
+  assert.equal(library.data.settings.autoHintAfterSpace, false);
+  library.data.settings.autoHintAfterSpace = true;
+  assert.equal(library.save(), "");
+  assert.deepEqual(openLibrary(host, "local").data, library.data);
+  assert.deepEqual(readBackup(raw).settings, { ...defaults, hintMode: "letterByLetter", autoHintAfterSpace: true });
+  assert.throws(() => readBackup(raw.replace('"autoHintAfterSpace":true', '"autoHintAfterSpace":"true"')), /开关/);
+});
+
 test("存储不可用、配额不足和损坏的旧数据不会导致崩溃或覆盖旧值", () => {
   const unavailable = openLibrary({ get localStorage() { throw Error("denied"); } }, "test");
   assert.match(unavailable.save(), /未能读取/);
