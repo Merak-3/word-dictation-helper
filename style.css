@@ -80,6 +80,15 @@ main { padding:18px 18px 26px }
 kbd { background:var(--key); border:1px solid var(--line); box-shadow:0 1px var(--line); border-radius:5px; padding:1px 6px; font:500 12px/1.55 -apple-system,"Segoe UI",sans-serif; min-width:24px; text-align:center }
 .practice-tool h3 { margin:18px 0 4px }
 .practice-tool p { margin:0 0 10px; font-size:13px }
+#topic-detail { display:block }
+#topic-setup .link { margin-right:12px }
+#ai-settings .group { padding-block:10px 14px; font-size:13px }
+#ai-settings .group>label { display:block; margin:12px 0 }
+#ai-settings input[type=password],#ai-settings input[type=text],#ai-settings select { min-width:0; font-size:13px }
+#ai-settings #ai-key { margin:0 }
+#ai-settings select[aria-invalid=true] { border-color:var(--danger) }
+#provider-prompt { color:var(--danger); margin-top:-5px }
+#ai-message { margin:9px 0 0 }
 #clean { color:var(--accent); background:var(--wash) }
 .score { font-size:19px; color:var(--muted); font-variant-numeric:tabular-nums }
 .score strong { font-size:40px; color:var(--accent); line-height:1.15 }

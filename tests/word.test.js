@@ -39,6 +39,149 @@ async function economics(options) {
 const marketNotes = "\rmarket failure：市场未能有效配置资源。\r1. monopoly\r2. externalities" +
   "\r3. public goods\r4. information asymmetry";
 
+const knownTopic = { topics: ["market failure"], inLibrary: [true] };
+async function topicSetup(options, recognize = async () => knownTopic) {
+  const model = await economics(options);
+  const requests = [], busy = [];
+  Object.assign(model.view, {
+    identifyTopic(text) { requests.push(text); return recognize(text); },
+    topicBusy(value) { busy.push(value); },
+    topicResult(line, outside, moved) { this.topic = { line, outside, moved }; }
+  });
+  return { ...model, requests, busy };
+}
+
+test("识别跨段选区只发送题目，在末段后写普通笔记并去重，清理后还能选词解释", async () => {
+  const question = "工厂排放污水。\r为什么均衡产量偏高？";
+  const first = "复习：" + question + "（附注）", initial = first + "\r下一题";
+  const { state, view, press, bridge, requests, busy } = await topicSetup({ initial });
+  state.caret = first.indexOf(question);
+  state.selection = state.caret + question.length;
+  state.paragraphStyle = "复习笔记";
+  const line = "Topic：market failure";
+  await press("Ctrl+Alt+Shift+T");
+  assert.deepEqual(requests, [question]);
+  assert.deepEqual(busy, [true, false]);
+  assert.deepEqual(view.topic, { line, outside: false, moved: false });
+  assert.equal(state.caret, first.indexOf(question));
+  assert.equal(state.selection, state.caret + question.length);
+  assert.equal(state.selections, 0);
+  assert.equal(state.insertedParagraphs[0].style, "复习笔记");
+  assert.equal(state.controls.length, 0);
+  await bridge.command("topic");
+  await bridge.command("clean");
+  assert.equal(state.tracked.size, 0);
+  assert.equal(state.insertedParagraphs.length, 1);
+  assert.equal(state.text, first + "\r" + line + "\r下一题");
+  state.caret = state.text.indexOf("market failure");
+  state.selection = state.caret + "market failure".length;
+  await bridge.command("explain");
+  assert.equal(state.text, first + "\r" + line + marketNotes + "\r下一题");
+});
+
+test("光标取整段，整段选区带段落标记时不越过下一段，两个 topic 逐个标注词库外", async () => {
+  const question = "为什么私人收益与社会收益存在差异？", prefix = "之前的题\r";
+  for (const selected of [false, true]) {
+    const initial = prefix + question + "\rTopic：我的旧笔记";
+    const { state, bridge, view, requests } = await topicSetup({ initial, events: false }, async () => ({
+      topics: ["externalities", "social benefit"], inLibrary: [true, false]
+    }));
+    state.caret = prefix.length + (selected ? 0 : 3);
+    if (selected) state.selection = initial.indexOf("Topic");
+    await bridge.command("topic");
+    assert.deepEqual(requests, [question]);
+    const line = "Topic：externalities；social benefit（词库外）";
+    assert.equal(state.text, prefix + question + "\r" + line + "\rTopic：我的旧笔记");
+    assert.deepEqual(view.topic, { line, outside: true, moved: false });
+    assert.equal(state.tracked.size, 1); // 兼容模式的基线仍在。
+    bridge.stopPolling();
+  }
+});
+
+test("AI 等待期间可继续输入，不并发请求，移到相同文字或等长改写时只显示结果", async () => {
+  const initial = "相同题目\r相同题目";
+  for (const mode of ["type", "caret", "selection", "edit", "duringSync"]) {
+    const ready = Promise.withResolvers(), pending = Promise.withResolvers();
+    const { state, view, commands, bridge, type, replace, requests, busy } = await topicSetup({ initial }, () => {
+      ready.resolve();
+      return pending.promise;
+    });
+    state.caret = mode === "selection" ? 0 : 2;
+    if (mode === "selection") state.selection = 4;
+    const work = commands.DictationTopic();
+    await ready.promise;
+    await bridge.command("topic");
+    assert.deepEqual(requests, ["相同题目"]);
+    assert.deepEqual(busy, [true]);
+    if (mode === "type") await type("新");
+    if (mode === "caret") state.caret++;
+    if (mode === "selection") { state.caret += 5; state.selection += 5; }
+    if (mode === "edit") replace(0, 1, "不");
+    if (mode === "duringSync") state.onSync = () => { state.onSync = null; state.caret = 0; };
+    const edited = state.text;
+    pending.resolve(knownTopic);
+    await work;
+    assert.deepEqual(busy, [true, false]);
+    assert.equal(state.text, edited, mode);
+    assert.equal(state.tracked.size, 0);
+    assert.deepEqual(view.topic, { line: "Topic：market failure", outside: false, moved: true }, mode);
+  }
+});
+
+test("空白与超长不调用 AI，服务失败不写入，均释放题目范围和按钮", async () => {
+  for (const initial of [" \r　", "问".repeat(4001), "问题"]) {
+    const { state, view, bridge, requests, busy } = await topicSetup({ initial }, async () => null);
+    state.selection = 0;
+    await bridge.command("topic");
+    if (initial === "问题") assert.deepEqual(requests, [initial]);
+    else {
+      assert.deepEqual(requests, []);
+      assert.match(view.notice, initial.trim() ? /选中的内容太长，请只选一道题/ : /请选中题目/);
+    }
+    assert.equal(state.text, initial);
+    assert.deepEqual(busy, [true, false]);
+    assert.equal(view.topic, undefined);
+    assert.equal(state.tracked.size, 0);
+  }
+});
+
+test("默写中识别题目保留当前灰字，继续提示、输入和交卷时不算入 topic", async () => {
+  const { state, view, type, bridge } = await topicSetup();
+  view.entries = () => [makeEntry("apple", "One apple a day")];
+  await type("apple（");
+  await type("One apple\r");
+  await bridge.command("hint");
+  const control = hints(state)[0], before = state.text;
+  state.caret = 0;
+  state.selection = 5;
+  await bridge.command("topic");
+  assert.equal(hints(state)[0], control);
+  assert.equal(state.text, before + "\rTopic：market failure");
+  assert.deepEqual(view.current, { term: "apple", hintCount: 1 });
+  state.selection = null;
+  state.caret = control.start;
+  await bridge.command("hint");
+  await type("a day");
+  await bridge.command("submit");
+  assert.equal(view.results.result.correct, 4);
+  assert.deepEqual(view.results.result.extra, []);
+  assert.equal(view.results.hintCount, 2);
+  assert.equal(state.text, "apple（One apple\ra day\rTopic：market failure");
+  assert.equal(state.tracked.size, 0);
+});
+
+test("Word 拒绝写入 topic 时保留面板关键词，报告步骤和错误码，释放跟踪范围", async t => {
+  t.mock.method(console, "warn", () => {});
+  const { state, view, bridge, busy } = await topicSetup({ initial: "问题" });
+  state.paragraphError = Object.assign(Error("Protected"), { code: "AccessDenied" });
+  await bridge.command("topic");
+  assert.match(view.notice, /写出 topic：AccessDenied/);
+  assert.equal(view.topic.line, "Topic：market failure");
+  assert.equal(state.text, "问题");
+  assert.equal(state.tracked.size, 0);
+  assert.deepEqual(busy, [true, false]);
+});
+
 test("括住词条不启动默写，快捷键写出解释和四个组成部分，可逐项再解释、去重、保留笔记", async () => {
   const { state, type, view, press, bridge } = await economics();
   for (const part of ["（", "market failure", "）"]) {

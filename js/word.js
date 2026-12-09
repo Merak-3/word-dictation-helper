@@ -1,10 +1,11 @@
 import {
   matchTerm, insertedAt, scanLimit, findTrigger, isCurrentAnswer,
   tokenize, compare, startPractice, nextHint, followHint, recordHint, hintPassed, colorPlan
-} from "./practice.js?v=12";
-import { findExplanation, explanationParagraphs } from "./explain.js?v=12";
+} from "./practice.js?v=13";
+import { findExplanation, explanationParagraphs } from "./explain.js?v=13";
+import { validateTopicText } from "./ai-settings.js?v=13";
 import { decodeColor, hintStamp, makeMark, originalColor, parseMark, rgb } from "./marks.js";
-import { createShortcutEditor } from "./shortcut-editor.js?v=12";
+import { createShortcutEditor } from "./shortcut-editor.js?v=13";
 
 const tag = "dictation-hint";
 const hintMark = "dictation-mark-hint", errorMark = "dictation-mark-error";
@@ -494,7 +495,8 @@ async function paint(context, session, answer, settings, result) {
 }
 
 export const actions = {
-  DictationHint: "hint", DictationSubmit: "submit", DictationCancel: "clean", DictationExplain: "explain"
+  DictationHint: "hint", DictationSubmit: "submit", DictationCancel: "clean", DictationExplain: "explain",
+  DictationTopic: "topic"
 };
 
 export function createWordBridge(view, host = globalThis) {
@@ -502,6 +504,7 @@ export function createWordBridge(view, host = globalThis) {
   const shortcuts = createShortcutEditor(state => view.shortcuts?.(state));
   let Word;
   let session = null, ready = false, events = false, lastStart = null;
+  let identifying = false, topicRange = null;
   let queue = Promise.resolve(), polling = false, timer, editRevision = 0;
   let kept = 0;
   const snapshots = new Map();
@@ -525,14 +528,15 @@ export function createWordBridge(view, host = globalThis) {
   // 事件、快捷键和面板按钮共用一个串行队列，防止快速连按时叠放多个灰字。
   function enqueue(task, action) {
     queue = queue.then(async () => {
-      const scope = session?.anchor ?? lastStart;
+      const scope = session?.anchor ?? lastStart ?? topicRange;
       // 让跟踪的 Range 始终使用创建它的 RequestContext。
       if (scope) await Word.run(scope, task);
       else await Word.run(task);
     }).catch(error => {
-      const steps = { hint: "插入提示", submit: "交卷标色", cancel: "清除灰字", clean: "清除标记", explain: "写出解释" };
+      const steps = { hint: "插入提示", submit: "交卷标色", cancel: "清除灰字", clean: "清除标记",
+        explain: "写出解释", topic: "识别 topic" };
       const details = reportError(error, steps[action] ?? "更新跟随");
-      if (action === "explain") {
+      if (action === "explain" || action === "topic") {
         message("操作未完成" + details + "。请检查当前段落是否可编辑，再试一次。", true);
         return;
       }
@@ -556,6 +560,19 @@ export function createWordBridge(view, host = globalThis) {
     return hints;
   }
 
+  // 在多段作答中回头查词或识别题目时，笔记必须放在整份作答之后。
+  function checkAnswerEnd(start) {
+    const anchor = session?.anchor;
+    if (!anchor) return () => null;
+    const first = anchor.getRange("Start").paragraphs.getFirst().getRange("Start").compareLocationWith(start);
+    const last = anchor.getRange("End").paragraphs.getFirst();
+    const later = last.getRange("Start").compareLocationWith(start);
+    anchor.load("text");
+    return entries => ["Before", "AdjacentBefore", "Equal"].includes(first.value) &&
+      ["After", "AdjacentAfter"].includes(later.value) && anchor.text.startsWith(session.bracket) &&
+      isCurrentAnswer(anchor.text.slice(1), entries) ? last : null;
+  }
+
   const explain = wordStep("写出解释", async context => {
     if (session) {
       await clearSessionHints(context);
@@ -572,12 +589,7 @@ export function createWordBridge(view, host = globalThis) {
     paragraph.load("text,style");
     prefix.load("text");
     next.load("text");
-    // 选中多段答案的前半部分时，也不能把笔记夹在答案中间。
-    const anchor = session?.anchor;
-    const first = anchor?.getRange("Start").paragraphs.getFirst().getRange("Start").compareLocationWith(start);
-    const last = anchor?.getRange("End").paragraphs.getFirst();
-    const later = last?.getRange("Start").compareLocationWith(start);
-    anchor?.load("text");
+    const answerEnd = checkAnswerEnd(start);
     // 与读作答共用同步，明确选中文字时仍优先查选区。
     const answer = session && await readAnswer(context, session, { selection });
     if (!session) await context.sync();
@@ -604,9 +616,8 @@ export function createWordBridge(view, host = globalThis) {
     }
     const { entry } = target;
     if (!entry) return message(target.message, true);
-    if (anchor && ["Before", "AdjacentBefore", "Equal"].includes(first.value) &&
-        ["After", "AdjacentAfter"].includes(later.value) && anchor.text.startsWith(session.bracket) &&
-        isCurrentAnswer(anchor.text.slice(1), entries)) {
+    const last = answerEnd(entries);
+    if (last) {
       paragraph = last;
       paragraph.load("style");
       next = paragraph.getNextOrNullObject();
@@ -624,6 +635,73 @@ export function createWordBridge(view, host = globalThis) {
     await context.sync();
     message("已在下方写出「" + entry.term + "」的解释。");
   });
+
+  async function identifyTopic() {
+    if (identifying) return;
+    identifying = true;
+    view.topicBusy(true);
+    try {
+      let question;
+      await enqueue(wordStep("读取题目", async context => {
+        topicRange = context.document.getSelection().getRange("Whole").track();
+        topicRange.load("text,isEmpty");
+        const paragraph = topicRange.paragraphs.getFirst();
+        paragraph.load("text");
+        await context.sync();
+        const empty = topicRange.isEmpty;
+        const raw = empty ? paragraph.text : topicRange.text;
+        try { question = { raw, empty, session, text: validateTopicText(raw) }; }
+        catch (error) { message(error.message, true); }
+      }), "topic");
+      if (!question) return;
+
+      // 请求期间不占用 Word.run 或队列。服务商错误由面板处理，不能进入 Word 的诊断日志。
+      const result = await view.identifyTopic(question.text);
+      if (!result) return;
+      const { topics, inLibrary } = result;
+      const line = "Topic：" + topics.map((term, i) => term + (inLibrary[i] ? "" : "（词库外）")).join("；");
+      let moved = false;
+      await enqueue(wordStep("写出 topic", async context => {
+        const original = topicRange.paragraphs.getLast();
+        const answerEnd = checkAnswerEnd(original.getRange("Start"));
+        original.load("style");
+        await context.sync();
+        const paragraph = answerEnd(view.entries()) ?? original;
+        if (paragraph !== original) paragraph.load("style");
+        const next = paragraph.getNextOrNullObject();
+        next.load("text");
+        // 写入前重新读取完整选区或光标所在段落，不能只比较文字或段落 ID。
+        const selection = context.document.getSelection();
+        selection.load("isEmpty");
+        const position = topicRange.compareLocationWith(selection);
+        const current = question.empty ? selection.paragraphs.getFirst() : selection;
+        current.load("text");
+        const revision = editRevision;
+        await context.sync();
+        if (position.value !== "Equal" || selection.isEmpty !== question.empty || current.text !== question.raw ||
+            session !== question.session || revision !== editRevision) {
+          moved = true;
+          return;
+        }
+        if (!next.isNullObject && next.text === line) return;
+        const note = paragraph.insertParagraph(line, "After");
+        if (paragraph.style) note.style = paragraph.style;
+        await context.sync();
+      }), "topic");
+      view.topicResult(line, inLibrary.includes(false), moved);
+    } finally {
+      if (topicRange) {
+        await enqueue(wordStep("释放题目范围", async context => {
+          topicRange.untrack();
+          topicRange = null;
+          await context.sync();
+        }), "topic");
+        topicRange = null;
+      }
+      identifying = false;
+      view.topicBusy(false);
+    }
+  }
 
   const insertHint = wordStep("插入提示", async (context, answer, hint, settings, revision, replacing) => {
     const current = session;
@@ -906,6 +984,7 @@ export function createWordBridge(view, host = globalThis) {
       view.message("请先在支持此加载项的 Word 文档中打开默写助手。", true);
       return Promise.resolve();
     }
+    if (action === "topic") return identifyTopic();
     return enqueue(context => execute(context, action), action);
   }
 

@@ -1,12 +1,14 @@
-import { termKey } from "./practice.js?v=12";
-import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=12";
-import { createWordBridge } from "./word.js?v=12";
-import { shortcutLabels, shortcutNames } from "./shortcuts.js?v=12";
+import { termKey } from "./practice.js?v=13";
+import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=13";
+import { createWordBridge } from "./word.js?v=13";
+import { shortcutLabels, shortcutNames } from "./shortcuts.js?v=13";
+import { createTopicPanel } from "./topic-panel.js?v=13";
 import { download } from "./download.js";
 
 const $ = id => document.getElementById(id);
 const tabs = [...document.querySelectorAll('[role="tab"]')];
-const storageKey = "dictation-helper:v1:" + new URL(".", location.href).pathname;
+const path = new URL(".", location.href).pathname;
+const storageKey = "dictation-helper:v1:" + path;
 const library = openLibrary(window, storageKey);
 const { data } = library;
 let practicing = false, editing = null, pending = null, limit = 50, revision = 0;
@@ -56,7 +58,10 @@ function element(tag, text, style) {
 }
 function tab(name) {
   if (practicing && name === "library") return;
-  if (name !== "settings") word.shortcuts.cancel();
+  if (name !== "settings") {
+    word.shortcuts.cancel();
+    topic.hideKey();
+  }
   message("");
   for (const button of tabs) {
     const active = button.getAttribute("aria-controls") === name;
@@ -206,11 +211,18 @@ function connection(state, warning) {
   $("connection").textContent = { ready: "已连接", poll: "兼容模式", offline: "未连接" }[state];
   $("connection").classList.toggle("connected", connected);
   $("clean").disabled = $("explain").disabled = !connected;
+  $("topic").disabled = !connected;
   $("resume-hint").disabled = $("resume-submit").disabled = !connected;
   note("host-warning", warning);
 }
+const topic = createTopicPanel({ path, entries: () => data.entries, openSettings: () => tab("settings") });
 const word = createWordBridge({
-  entries: () => data.entries, settings: () => data.settings, connection, practice, message, shortcuts: renderShortcuts
+  entries: () => data.entries, settings: () => data.settings, connection, practice, message, shortcuts: renderShortcuts,
+  identifyTopic: topic.identifyTopic, topicResult: topic.topicResult,
+  topicBusy(busy) {
+    if (busy) message("");
+    topic.topicBusy(busy);
+  }
 });
 renderShortcuts(word.shortcuts.state);
 $("reload-keys").onclick = () => word.shortcuts.refresh();
@@ -227,7 +239,7 @@ window.addEventListener("keydown", event => {
 window.addEventListener("keyup", word.shortcuts.keyUp, true);
 window.addEventListener("blur", word.shortcuts.cancel);
 document.addEventListener("visibilitychange", () => { if (document.hidden) word.shortcuts.cancel(); });
-for (const action of ["hint", "submit", "cancel", "explain"]) $(action).onclick = () => word.command(action);
+for (const action of ["hint", "submit", "cancel", "explain", "topic"]) $(action).onclick = () => word.command(action);
 for (const action of ["hint", "submit"]) $("resume-" + action).onclick = $(action).onclick;
 $("clean").onclick = async () => {
   const button = $("clean");
@@ -417,7 +429,8 @@ function updateAutoHint() {
   $("autoHintAfterSpace").disabled = data.settings.hintMode === "firstLetter";
 }
 function showSettings() {
-  for (const field of document.querySelectorAll("#settings input")) {
+  // 仅练习设置自动保存。AI 密钥、模型不得写入词库或被词库的跨面板刷新覆盖。
+  for (const field of document.querySelectorAll("#settings .setting input")) {
     const key = field.name || field.id;
     const prop = field.type === "checkbox" ? "checked" : "value";
     if (field.type === "radio") field.checked = data.settings[key] === field.value;

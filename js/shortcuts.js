@@ -2,10 +2,11 @@
 // manifest.test.js 对照 shortcuts.json 校验这张表。
 export const defaultShortcuts = {
   DictationHint: "Ctrl+Alt+H", DictationSubmit: "Ctrl+Alt+J", DictationCancel: "Ctrl+Alt+X",
-  DictationExplain: "Ctrl+Alt+Shift+E"
+  DictationExplain: "Ctrl+Alt+Shift+E", DictationTopic: "Ctrl+Alt+Shift+T"
 };
 export const shortcutNames = {
-  DictationHint: "提示", DictationSubmit: "交卷", DictationCancel: "一键清理", DictationExplain: "解释"
+  DictationHint: "提示", DictationSubmit: "交卷", DictationCancel: "一键清理", DictationExplain: "解释",
+  DictationTopic: "识别 topic"
 };
 
 const modifiers = ["Ctrl", "Alt", "Cmd", "Shift"];

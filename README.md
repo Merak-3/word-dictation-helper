@@ -4,6 +4,8 @@
 
 查概念时，输入 `（market failure）`，按「解释」就能在下方写出一句话解释和组成部分。也可以直接选中正文里的词条。解释只查本机词库，不联网查询，也不调用 AI。
 
+看不出题目考什么时，可以选中题目，按「识别 topic」让 AI 给出一两个关键词。只有这项功能需要[配置自己的 AI 密钥](#ai-keys)，按用量计费。识别时会把题目和全词库的词条名、简短解释发给所选服务商。
+
 面向 **Word for Mac 16.115.3**。安装只需要浏览器、访达和 Word。使用已发布的安装页时，直接从[第二步](#download)开始。自己发布需要一个 GitHub 账号，练习时无需登录插件，也不用安装开发工具。
 
 > **先保护自己的词库。** 网站里只放插件和示例。个人词库与练习设置保存在当前 Mac 的 Word 网页存储中。自定义快捷键由 Microsoft 365 单独保存。换电脑、更换网址、清理缓存或重装 Office 前，请先[导出 JSON 备份](#backup)。请勿把自己的词库、备份或练习文档上传到 GitHub。
@@ -69,7 +71,7 @@
 | --- | --- | --- | --- |
 | ![练习首页](docs/images/welcome.png) | ![预览五条词条](docs/images/preview.png) | ![练习只展示词条](docs/images/active.png) | ![交卷显示得分和漏词](docs/images/result.png) |
 
-以上图片来自旧版模拟 Word 环境，示例词库当时有 5 条。新版还增加了「解释」按钮。
+以上图片来自旧版模拟 Word 环境，示例词库当时有 5 条。新版还增加了「解释」和「识别 topic」按钮。
 
 ### 在正文中写出解释和组成部分
 
@@ -92,6 +94,15 @@
 
 这些笔记是普通正文，**一键清理会保留它们**。想撤销刚写的内容，在 Word 里按 **⌘ Z**（Windows 用 **Ctrl + Z**）。
 
+### 识别一道题考的 topic
+
+1. [设置 AI 密钥](#ai-keys)后，载入示例词库。在 Word 里输入「为什么只靠买卖双方自由交易，有时无法让社会资源得到最有效的配置？」。
+2. 选中题目，按 **Control + Option + Shift + T**，或点「练习 → 识别 topic」。题目可以跨段，最多 4000 个字符。没选文字时会发送光标所在的整段。空白或过长时不会发起请求。
+3. 看到「正在识别…」时可以继续打字。如果想把结果写入正文，请保持选区或光标不动。面板会显示关键词，题目最后一段下方会多出一行，例如 `Topic：market failure`。位置变了就只看面板，下一段已有相同内容时不会重复写入。
+4. 两个关键词用全角分号隔开，例如 `Topic：market failure；externalities（词库外）`。可以选中 `market failure` 按「解释」，也可以先把标有「词库外」的词加进词库。AI 可能判断有误，请对照课本核实。
+
+默写期间也能识别。新段落放在作答范围外，不计入评分，仍可继续提示和交卷。「一键清理」会保留这些普通正文笔记，交给别人前请自行检查。
+
 ### 快捷键（可在设置页修改）
 
 使用快捷键前，先点 Word 正文，再同时按下组合键。**Ctrl** 即 **Control（⌃）**，**Option（⌥）** 也标作 **Alt**，**⌘** 是 Command。也可以直接点击练习页按钮。
@@ -101,18 +112,19 @@
 | 提示（可启动或重新开始连续提示） | Control + Option + H | Ctrl + Alt + H | 提示 |
 | 交卷 | Control + Option + J | Ctrl + Alt + J | 交卷 |
 | 解释 | Control + Option + Shift + E | Ctrl + Alt + Shift + E | 解释 |
+| 识别 topic | Control + Option + Shift + T | Ctrl + Alt + Shift + T | 识别 topic |
 | 一键清理整篇文档 | Control + Option + X | Ctrl + Alt + X | 一键清理 |
 
-解释键按[微软的加载项组合键建议](https://learn.microsoft.com/en-us/office/dev/add-ins/design/keyboard-shortcuts#avoid-key-combinations-in-use-by-other-add-ins)加入 Shift。在[微软列出的 Word 默认快捷键](https://support.microsoft.com/en-us/accessibility/word/keyboard-shortcuts-in-word)中未发现相同组合。系统辅助功能和其他加载项也可能占用按键，可以按下面的方法改键。
+[微软的 Word 快捷键表](https://support.microsoft.com/en-us/accessibility/word/keyboard-shortcuts-in-word)中，Windows 的 **Ctrl + Alt + T** 用来插入 ™。因此「识别 topic」和「解释」都按[加载项组合键建议](https://learn.microsoft.com/en-us/office/dev/add-ins/design/keyboard-shortcuts#avoid-key-combinations-in-use-by-other-add-ins)加上 Shift。表中未发现这两个组合与 Word 默认键位相同。系统辅助功能和其他加载项也可能占用按键，可以按下面的方法改键。
 
 **把提示键改成 Control + Option + K**
 
 1. 在 Word 登录 Microsoft 365。打开 **默写助手 → 设置**，往下找到 **正文快捷键**，在「提示」这一行点 **更改**。
 2. 让焦点留在面板中，同时按下 **Control + Option + K**。确认「新组合」显示正确后，点 **保存**。按错可以直接重按。点「取消」、切换标签页或离开面板都会放弃未保存的录制。
 3. 如果 Word 或其他加载项已占用这个组合，点 **取消** 换一个，或点 **仍然保存**。第一次在正文使用时，Word 可能会让你选择执行哪个操作。
-4. 在「练习」页核对新键位。点回正文，输入 `apple（`，用新组合试一次。原来的 H 组合不再触发提示。要改回 H，在「设置」里点「提示」这一行的 **恢复默认**。交卷、解释和一键清理也可分别修改。
+4. 在「练习」页核对新键位。点回正文，输入 `apple（`，用新组合试一次。原来的 H 组合不再触发提示。要改回 H，在「设置」里点「提示」这一行的 **恢复默认**。交卷、解释、识别 topic 和一键清理也可分别修改。
 
-录制时会暂停本插件的快捷键。主键可用一个字母、数字、减号、下划线或加号，配合 Control、Option 或 Mac 上的 ⌘，也可同时加 Shift。单独的字母、仅加 Shift、Tab、回车和方向键都不能用。四个操作的组合不能重复。网页版 Word 还会保留剪切、复制、粘贴等浏览器快捷键。
+录制时会暂停本插件的快捷键。主键可用一个字母、数字、减号、下划线或加号，配合 Control、Option 或 Mac 上的 ⌘，也可同时加 Shift。单独的字母、仅加 Shift、Tab、回车和方向键都不能用。五个操作的组合不能重复。网页版 Word 还会保留剪切、复制、粘贴等浏览器快捷键。
 
 自定义键位由 Microsoft 365 按账号漫游，**Mac、Windows 和网页版分别保存**。在同一平台重新打开 Word 后，面板从 Office 读取当前组合。快捷键不写入本机词库，也不随 JSON 备份导出或恢复。[微软的改键与保存说明](https://learn.microsoft.com/en-us/office/dev/add-ins/design/keyboard-shortcuts#turn-on-shortcut-customization-for-specific-users)
 
@@ -175,6 +187,51 @@
 - 「标记靠提示写出的词」和「交卷时整句对照」默认打开。提示词默认橙色，错词和多写的词默认红色，错误色优先。关闭整句对照后，新练习只清理灰字，不标色、不展示答案。需要只关橙色时，单独关掉第一个开关。
 - 「标点计入对错」默认关闭，忽略英文单词两端的标点，保留内部撇号和连字符。三种颜色都能单独调整。为便于核对，建议在开始下一次练习前改好设置。
 
+<a id="ai-keys"></a>
+## 申请和设置 AI 密钥（仅「识别 topic」需要）
+
+选一家即可。建议给默写助手单独建一把密钥，给它起个好认的名字，复制后直接粘贴到插件。先查看 API 后台的可用余额和消费限制。只想默写或查词时可跳过本节。
+
+### 申请、充值和控制花费
+
+**Anthropic**
+
+1. 登录 [Claude Console 的 API keys](https://platform.claude.com/keys/api-keys)，点 **Create key**，创建限定在一个工作区的个人密钥。泄露时回到这里，立即 **Disable**，再 **Delete**。[密钥管理说明](https://platform.claude.com/docs/en/manage-claude/api-keys)
+2. 在 [Billing](https://platform.claude.com/settings/billing) 点 **Buy credits**，输入要购买的金额并确认。在 [Spend limits](https://platform.claude.com/spending/spend-limits) 选对应的工作区，在 **Monthly spend limit** 旁点 **Set limit** 或 **Adjust limit**，设每月上限。[工作区限额说明](https://platform.claude.com/docs/en/manage-claude/workspaces#setting-workspace-limits)
+
+**OpenAI**
+
+1. 登录 [API Keys](https://platform.openai.com/api-keys)，选好项目，点 **Create new secret key**。如有每月密钥限额选项，填入可接受的美元数额。泄露时在同一页点旧密钥旁的垃圾桶并确认删除。
+2. 打开 [API Billing](https://platform.openai.com/settings/organization/billing/overview)，首次使用按提示添加付款方式，再购买额度。在组织设置中选项目，打开 **Limits**，设 **Monthly spend limit** 并开启 **Enforce a hard limit**。只设提醒会继续计费，强制限额生效也可能略有延迟。换密钥后请重新设单密钥限额。[充值说明](https://help.openai.com/en/articles/8264644-setting-up-and-managing-prepaid-api-billing) · [限额和提醒说明](https://help.openai.com/en/articles/9186755-managing-projects-in-the-api-platform)
+
+**DeepSeek**
+
+1. 登录 [DeepSeek 开放平台的 API Keys](https://platform.deepseek.com/api_keys)，点「创建 API key」，命名并复制。泄露时在这一页删除旧密钥。
+2. 在左侧点「充值」，按本次预算小额充值，在「用量信息」和「账单」检查扣费。[官方扣费规则](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/#扣费规则)说明费用从账户余额扣除，公开文档未确认单把密钥可设硬性消费上限。同一账户的其他密钥也可能动用余额。
+
+### 在 Word 里保存
+
+1. 打开「默写助手 → 设置 → AI 识别」，粘贴 API 密钥。输入框默认遮住内容，可临时显示核对。误贴的 `Bearer ` 前缀和首尾空格会被去掉。
+2. `sk-ant-` 自动选 Anthropic，`sk-proj-` 和 `sk-svcacct-` 自动选 OpenAI。仅有 `sk-` 时，旧版 OpenAI 和 DeepSeek 无法区分，请在高亮的下拉框中选一次。其他开头也要手动选。**手动选择优先**，请按发放密钥的平台核对。插件不会把密钥发给多家试连。
+3. 保留默认模型，或填入这家服务商支持的模型 ID，再点「保存」。想省费用，可以把 Anthropic 的模型改成 `claude-haiku-5-5`。OpenAI 也可填 `gpt-5-nano` 等支持结构化输出的模型。
+
+**哪些内容会发出去？** 只有主动使用「识别 topic」时，插件才会用密钥直接请求选中的服务商。每次发送题目、**全部词条的名称和一句话解释**。未填一句话解释时，发送释义第一句，最多 120 个字符。请先确认题目和词库都可以交给该服务商处理。不要在共用电脑或不可信的插件页面保存密钥。
+
+**如何清除？** 密钥、服务商和模型单独保存在本机插件的网页存储中，不随词库合并，也不进入 JSON 备份或 CSV。网页存储没有额外加密，同一网站来源的脚本可以读取。点「清除密钥」可移除本机保存的密钥。**怀疑泄露时务必去服务商后台作废旧密钥**，检查用量，重新创建并保存新密钥。不要把密钥放入词库、截图、日志或 GitHub。
+
+### 识别一次大约多少钱
+
+2026-12-09 查阅下表所链接的官方价格。单价按每百万 token（计费文本单位）计算，采用普通短上下文、输入未命中缓存的美元价格。假设一次连同题目、词库和指令共输入 2000 token，计费输出 100 token。
+
+| 服务商和模型 | 输入（美元） | 输出（美元） | 每次估算（美分） |
+| --- | ---: | ---: | ---: |
+| [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) · `claude-opus-5-5`（默认） | 4 | 20 | 1 |
+| [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) · `claude-haiku-5-5` | 0.10 | 0.50 | 0.025 |
+| [OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna) · `gpt-6-luna`（默认） | 0.10 | 0.50 | 0.025 |
+| [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/) · `deepseek-flash`（默认，空闲至高峰时段） | 0.15–0.30 | 0.60–1.20 | 0.036–0.072 |
+
+这个例子里，Haiku 的花费约为 Opus 的 1/40。词库越大，输入通常越长，实际费用还随推理用量、模型和计价时段变化。请以服务商账单为准。
+
 ## 维护词库
 
 「词库」里可新增、编辑、搜索词条或释义。点「删除」后还要确认一次。词条可以包含多个单词，`Apple` 与 `apple` 算同一个词条。
@@ -204,12 +261,18 @@ monopoly,A market with a single seller.,一个卖家独占市场。,
 <a id="backup"></a>
 ## 备份、恢复和更新
 
-1. 打开「词库 → 导出备份」。要换电脑、重装或升级，优先点 **导出 JSON**，保留完整词库及本机练习设置。快捷键由 Microsoft 365 单独保存。需要四列表格时点 **导出 CSV**。新版仍能导入旧的两列 CSV 和第 1 版 JSON 备份。在「下载」文件夹确认文件已保存并且大小不为零。
+1. 打开「词库 → 导出备份」。要换电脑、重装或升级，优先点 **导出 JSON**，保留完整词库及本机练习设置。快捷键由 Microsoft 365 单独保存。需要四列表格时点 **导出 CSV**。两种备份均不含 AI 设置，换设备后需[重新填写密钥](#ai-keys)。新版仍能导入旧的两列 CSV 和第 1 版 JSON 备份。在「下载」文件夹确认文件已保存并且大小不为零。
 2. 如果 Word 没有下载，点击「选中全部内容」，按 ⌘ C。打开 Mac 的「文本编辑」，新建文档，选「格式 → 制作纯文本」，再粘贴并以 UTF-8 保存。文件名用 `dictation-backup.json` 或 `dictation-backup.csv`，去掉多余的 `.txt`。
 3. 恢复时在「词库 → 批量导入 → 选择本机文件」里选备份。JSON 默认勾选「同时恢复备份中的设置」。核对预览，选择重名处理方式，再确认导入。要完整复原到新设备，请在空词库中导入 JSON。
 4. 更新时，在原仓库上传新版文件，保持原网址。等待 Pages 完成发布，再从安装页下载新清单，退出 Word，替换 `wef` 里的旧清单，重新打开 Word。旧词库如未显示，按第 3 步导入备份。
 
 ## 常见问题
+
+**「识别 topic」没有写入正文，怎么办？**
+
+- 有结果时先看面板。等待期间移动了光标或改变了选区，插件就不写正文。下一段已经是同样的结果时也不会再写一遍。
+- 未填密钥时按[申请说明](#ai-keys)设置。密钥无效时核对服务商和密钥，模型不可用时先恢复表中的默认型号。余额或账户出错时到 API 后台检查余额、权限和消费限额。
+- 请求太频繁时稍后重试。网络错误或等待超过 30 秒时，检查网络和学校、公司的访问限制，确认 Word 能连接服务商。AI 拒绝回答或结果格式有误时，可以只选一道题再试。再次识别可能再次计费。
 
 **按「解释」后，下面没有新文字怎么办？**
 
@@ -253,7 +316,7 @@ monopoly,A market with a single seller.,一个卖家独占市场。,
 
 **快捷键没有反应**
 
-先点正文，按「练习」页显示的组合，注意区分 Control 和 ⌘。遇到冲突对话框，选择「默写助手」对应的 Hint、Submit、解释或 Cancel。清理键沿用原来的 Cancel 名称。
+先点正文，按「练习」页显示的组合，注意区分 Control 和 ⌘。遇到冲突对话框，选择「默写助手」对应的 Hint、Submit、解释、识别 topic 或 Cancel。清理键沿用原来的 Cancel 名称。
 
 如果显示 **有冲突，未生效**，可以换个组合。想重新选择时，在 Word 顶部搜索框查找 **Reset Office Add-in Shortcut Preferences**，有的版本写作 **Reset Office Add-ins shortcut preferences**。这个命令会重置所有加载项的快捷键冲突选择。执行后，在正文再次按键，选中默写助手，再到「设置」点「重新读取快捷键」。若搜不到，可从「自定义功能区」的所有命令中查找。[微软快捷键和冲突处理说明](https://learn.microsoft.com/en-us/office/dev/add-ins/design/keyboard-shortcuts)
 
@@ -296,5 +359,25 @@ monopoly,A market with a single seller.,一个卖家独占市场。,
 - `js/marks.js` 编码与校验原色、标记色和灰字校验值。标色使用[隐藏外观的内容控件](https://learn.microsoft.com/en-us/javascript/api/word/word.contentcontrol)，标签为 `dictation-mark-hint` 或 `dictation-mark-error`，标题只记录颜色。清理时仅还原仍为标记色的范围，确认成功后用 `delete(true)` 解除控件并保留正文。支持 WordApiDesktop 1.3 时还会记录自动色和主题色明暗信息。无法可靠读取单一原色时跳过标色。
 - `js/practice.js` 使用词级最长公共子序列（LCS）对齐释义和作答。提示定位允许去掉 `s`、`es`、`ed`、`d`、`ing` 后相同的词，也允许两个都至少有 5 个字母的词相差至多 2 次插入、删除或替换。能对上同样多的词时，优先选择拼写完全相同的词。中文按字匹配。插件分别记录释义和作答中的位置，用来跟随输入、清除灰字并标记实际写出的提示词。
 - 交卷仍按原来的大小写和标点设置严格比较。相邻未匹配部分先配对为错词，余下分别为漏写或多写。得分为正确单位数除以释义总单位数。多写内容单独列出。第一版在每条词条的 `history` 里预留练习记录字段，尚未启用累计与排序。
-- `js/library.js` 在本机 WebView 的 `localStorage` 保存词库与设置，不把它们发到网站。每次保存重读最新版本，按词条和设置字段合并改动。支持 [Web Locks](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) 的环境还会让各面板排队写入。其他面板收到 `storage` 事件后重新读取。读取失败时保护旧数据，写入失败时提示导出。个人备份请放在仓库之外。
+- `js/library.js` 在本机 WebView 的 `localStorage` 保存词库与练习设置。每次保存重读最新版本，按词条和设置字段合并改动。支持 [Web Locks](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) 的环境还会让各面板排队写入。其他面板收到 `storage` 事件后重新读取。读取失败时保护旧数据，写入失败时提示导出。个人备份请放在仓库之外。
+- **Word for Mac 验证记录（2026-12-09）**　当前开发环境为 Windows，Anthropic、OpenAI、DeepSeek 三家均待用户在 Mac 的 Word 面板中用自己的密钥验证。自动测试使用模拟请求。可逐家保存密钥，按上面的示例题试一次，检查面板和正文中的关键词。没有密钥的服务商可跳过。
 - 开发者可用 Node.js 24 在项目根目录运行 `node --test`。GitHub Actions 在推送和拉取请求时自动测试。网站不需要编译。模拟测试覆盖正文事件、光标、提示、标色和清理，实际 Mac 快捷键、输入法和 Word 原生控件行为仍需在目标版本按第四步确认。
+
+### 更新 Anthropic SDK（仅供维护者）
+
+插件随仓库提供[官方 `@anthropic-ai/sdk`](https://github.com/anthropics/anthropic-sdk-typescript) **1.18.0** 的浏览器 ESM 构建 `js/vendor/anthropic.js`，运行时不从第三方 CDN 下载 SDK。仅「识别 topic」的 Anthropic 请求使用 `dangerouslyAllowBrowser: true`。请勿把开发者共用的密钥写进前端。安装或使用插件无需执行以下步骤。
+
+1. 在仓库外新建空目录，进入该目录。用 Node.js 和 npm 执行以下命令。升级时把 SDK 版本改为已核对的确切版本。
+
+   ```sh
+   npm init -y
+   npm install --ignore-scripts --no-audit --no-fund --save-exact @anthropic-ai/sdk@1.18.0 esbuild@0.25.12
+   ```
+
+2. 在临时目录新建 `entry.mjs`，内容为 `export { default } from "@anthropic-ai/sdk";`。在同一目录执行打包命令。
+
+   ```sh
+   npx esbuild entry.mjs --bundle --format=esm --platform=browser --target=es2022 --minify --legal-comments=inline --metafile=meta.json --outfile=anthropic.js
+   ```
+
+3. 将生成的 `anthropic.js` 复制到仓库 `js/vendor/`，根据 `meta.json` 中实际打包的依赖和 SDK 内嵌代码更新[第三方许可](js/vendor/anthropic.LICENSE.txt)。同步修改本节的版本号和 `js/ai-topic.js` 中 `./vendor/anthropic.js?v=1.18.0` 的版本参数。回到仓库根目录，运行 `node --test`，核对请求头、结构化输出、回退参数和错误处理。

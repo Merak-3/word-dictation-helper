@@ -6,7 +6,7 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
   bindings = {}, inUse = [] } = {}) {
   let nextId = 0, pendingError;
   const keys = { DictationHint: "Ctrl+Alt+H", DictationSubmit: "Ctrl+Alt+J", DictationCancel: "Ctrl+Alt+X",
-    DictationExplain: "Ctrl+Alt+Shift+E" };
+    DictationExplain: "Ctrl+Alt+Shift+E", DictationTopic: "Ctrl+Alt+Shift+T" };
   const state = {
     text: initial, caret: initial.length, controls: [], tracked: new Set(), colors: Array(initial.length).fill("#000000"),
     commands: {}, handlers: {}, selection: null, selections: 0, replacements: 0, previousReads: [], syncCount: 0,
@@ -74,17 +74,24 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
     expandTo(other) { return new Range(Math.min(this.start, other.start), Math.max(this.end, other.end)); }
     expandToOrNullObject(other) { return this.expandTo(other); }
     compareLocationWith(other) {
-      return { value: this.start === other.start ? "Equal" : this.start < other.start ? "Before" : "After" };
+      if (this.start === other.start) {
+        return { value: this.end === other.end ? "Equal" : this.end < other.end ? "InsideStart" : "ContainsStart" };
+      }
+      return { value: this.start < other.start ? "Before" : "After" };
     }
     get paragraphs() {
-      return { getFirst: () => {
-        const start = state.text.slice(0, this.start).lastIndexOf("\r") + 1;
-        const end = state.text.indexOf("\r", this.start);
+      const paragraphAt = position => {
+        const start = state.text.slice(0, position).lastIndexOf("\r") + 1;
+        const end = state.text.indexOf("\r", position);
         const range = new Range(start, end < 0 ? state.text.length : end);
         range.uniqueLocalId = "p" + start;
         range.style = state.paragraphStyle;
         return range;
-      } };
+      };
+      return {
+        getFirst: () => paragraphAt(this.start),
+        getLast: () => paragraphAt(this.isEmpty ? this.start : this.end - 1)
+      };
     }
     getPreviousOrNullObject() {
       state.previousReads.push(state.syncCount);

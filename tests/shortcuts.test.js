@@ -115,6 +115,27 @@ test("解释键可以更改和恢复，录制时检查其他动作是否已占�
   assert.deepEqual(state.writes, [{ [id]: "Ctrl+Alt+B" }, { [id]: null }]);
 });
 
+test("识别 topic 可以改键、检测重复并恢复默认，旧键在改键后停用", async () => {
+  const { editor, record, view, press, state } = await setup({ initial: "一道题" });
+  const id = "DictationTopic";
+  let calls = 0;
+  view.identifyTopic = async () => { calls++; return null; };
+  view.topicBusy = () => {};
+  record(hint, { ...ctrlAlt("KeyT"), shiftKey: true });
+  assert.match(view.keys.edit.error, /识别 topic/);
+  editor.cancel();
+  record(id, ctrlAlt("KeyK"));
+  await editor.save();
+  await press(defaultShortcuts[id]);
+  assert.equal(calls, 0);
+  await press("Ctrl+Alt+K");
+  assert.equal(calls, 1);
+  await editor.reset(id);
+  await press("Ctrl+Alt+Shift+T");
+  assert.equal(calls, 2);
+  assert.deepEqual(state.writes, [{ [id]: "Ctrl+Alt+K" }, { [id]: null }]);
+});
+
 test("录制时旧键不执行，取消和录制结束后恢复；无效组合和同时按两个主键都不能保存", async () => {
   const { state, view, editor, record, type, press } = await setup();
   await type("apple（");

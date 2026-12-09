@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>默写助手</title>
   <link rel="icon" href="assets/icon-32.png">
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=13">
   <!-- Word 的任务窗格与快捷键运行时共用此页。 -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <script type="module" src="js/panel.js?v=12"></script>
+  <script type="module" src="js/panel.js?v=13"></script>
 </head>
 <body class="pane">
   <header class="pane-head">
@@ -30,6 +30,14 @@
     <p class="notice" id="host-warning" hidden></p>
     <p class="notice error" role="alert" id="save-warning" hidden></p>
     <p id="message" class="notice" role="status" hidden></p>
+    <div id="topic-notice" class="notice" role="status" hidden>
+      <strong id="topic-line"></strong>
+      <span id="topic-detail"></span>
+      <div id="topic-setup" hidden>
+        <button class="link" id="open-ai">去设置</button>
+        <a href="https://github.com/Merak-3/word-dictation-helper/blob/main/README.md#ai-keys" target="_blank" rel="noopener noreferrer">如何申请密钥</a>
+      </div>
+    </div>
     <section id="practice" role="tabpanel" aria-labelledby="tab-practice">
       <div id="welcome" class="hero">
         <img src="assets/notebook.svg" width="195" height="109" alt="">
@@ -67,6 +75,11 @@
         <p id="missing-legend" class="minor"><mark>高亮</mark> 表示漏写的内容</p>
         <button id="again" class="wide">继续练习</button>
       </div>
+      <section class="practice-tool" aria-labelledby="topic-title">
+        <h3 id="topic-title">这道题考什么？</h3>
+        <p>选中题目，或把光标放在题目所在段落。AI 会在下方写出一两个关键词。</p>
+        <button id="topic" class="wide" disabled>识别 topic</button>
+      </section>
       <section class="practice-tool" aria-labelledby="explain-title">
         <h3 id="explain-title">在下一段写出解释和组成部分</h3>
         <p id="explain-help">输入（market failure），把光标放在括号内或紧跟右括号后。也可以直接选中词条。</p>
@@ -78,7 +91,7 @@
       <p class="minor" id="practice-keys-note" hidden></p>
       <section class="practice-tool" aria-labelledby="share-title">
         <h3 id="share-title">发送前清理</h3>
-        <p>结束练习，清除可核验的灰色提示，还原标记词的原色。保留正文、解释笔记和其他格式。</p>
+        <p>结束练习，清除可核验的灰色提示，还原标记词的原色。保留正文、topic、解释笔记和其他格式。</p>
         <button id="clean" class="wide" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 14 10-10a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3L11 21H8l-4-4a2 2 0 0 1 0-3Zm5-5 7 7m-5 5h10"/></svg>一键清理
         </button>
@@ -130,7 +143,7 @@
       </div>
       <div id="export" hidden>
         <h2>导出备份</h2>
-        <p>CSV 可用表格软件打开。JSON 保留词库和本机练习设置。快捷键由 Microsoft 365 单独保存。</p>
+        <p>CSV 可用表格软件打开。JSON 保留词库和本机练习设置。两种备份都不含 AI 设置和快捷键。</p>
         <div class="row"><button id="csv">导出 CSV</button><button class="primary" id="json">导出 JSON</button></div>
         <div id="copy-backup" hidden>
           <label>没有下载文件时，可复制下方全部内容，另存为纯文本文件。
@@ -178,6 +191,35 @@
         <label class="setting">提示灰字颜色<input type="color" id="hintColor"></label>
       </div>
       <p class="minor">以上练习设置自动保存在本机。</p>
+      <form id="ai-settings" autocomplete="off" aria-labelledby="ai-title">
+        <h3 id="ai-title">AI 识别</h3>
+        <p class="minor">选中的题目和词库词条名会发送给你选的 AI 服务商用于识别；密钥只保存在这台电脑的插件里。未选中时发送光标所在整段。每个词条还会附上简短解释。</p>
+        <div class="group">
+          <div class="row between">
+            <label for="ai-key">API 密钥</label>
+            <button type="button" class="link" id="show-key" aria-controls="ai-key" aria-pressed="false">显示密钥</button>
+          </div>
+          <input type="password" id="ai-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="粘贴 API 密钥">
+          <label>服务商
+            <select id="ai-provider" aria-describedby="provider-prompt">
+              <option value="">请选择服务商</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="openai">OpenAI</option>
+              <option value="deepseek">DeepSeek</option>
+            </select>
+          </label>
+          <p id="provider-prompt" class="minor" role="status" hidden></p>
+          <label>模型
+            <input id="ai-model" list="ai-models" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="选择服务商后自动填入" disabled>
+          </label>
+          <datalist id="ai-models"></datalist>
+          <div class="row">
+            <button type="button" id="clear-key" class="compact">清除密钥</button>
+            <button type="submit" class="primary compact">保存</button>
+          </div>
+        </div>
+        <p class="notice" id="ai-message" role="status" hidden></p>
+      </form>
       <h3>正文快捷键</h3>
       <p class="minor">登录 Microsoft 365 后可以改键。快捷键按平台分别保存，不随词库备份。</p>
       <p class="notice" id="shortcut-message" role="status" hidden></p>

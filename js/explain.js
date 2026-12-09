@@ -1,4 +1,4 @@
-import { matchTermSuffix, termKey } from "./practice.js?v=12";
+import { matchTermSuffix, termKey } from "./practice.js?v=13";
 
 // 从光标分别向两端找最近的配对括号，跳过途中的完整括号。
 function bracketBoundary(text, backwards) {
@@ -46,7 +46,7 @@ export function findExplanation({ selection, before, after, inAnswer, moreBefore
   return { message: term ? "词库里没有「" + term + "」，可以在词库里添加" : invalid };
 }
 
-function firstSentence(definition) {
+export function firstSentence(definition) {
   const line = definition.replace(/[\r\n\v\f\u2028\u2029]+/gu, " ").trim();
   const end = line.search(/[。.!！?？;；]/u);
   return Array.from(end < 0 ? line : line.slice(0, end + 1)).slice(0, 120).join("");
