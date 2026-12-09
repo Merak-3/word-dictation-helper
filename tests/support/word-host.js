@@ -1,12 +1,15 @@
 // Small, in-memory Word model for exercising the bridge without Office.
 // Ranges use character offsets. This cannot reproduce native Word formatting or IME behavior.
 export function wordHost({ events = true, initial = "", shortcuts = true, failEvents = false,
-  tracking = true, desktopColors = true, inheritHintColor = false } = {}) {
+  tracking = true, desktopColors = true, inheritHintColor = false, platform = "Mac",
+  bindings = {}, inUse = [] } = {}) {
   let nextId = 0;
+  const keys = { DictationHint: "Ctrl+Alt+H", DictationSubmit: "Ctrl+Alt+J", DictationCancel: "Ctrl+Alt+X" };
   const state = {
     text: initial, caret: initial.length, controls: [], tracked: new Set(), colors: Array(initial.length).fill("#000000"),
     commands: {}, handlers: {}, selection: null, selections: 0, replacements: 0, previousReads: [], syncCount: 0,
     bookmarks: new Map(), tracking: "Off", revisions: [],
+    bindings: { ...keys, ...bindings }, inUse: new Set(inUse), shortcutReads: 0, checks: [], writes: [],
     attributes: Array.from(initial.split(""), () => ({}))
   };
   function replace(start, end, text) {
@@ -160,9 +163,29 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
   const host = {
     Word: { run: async (...args) => args.at(-1)(context) },
     Office: {
-      onReady: async () => ({ host: "Word" }), HostType: { Word: "Word" },
-      actions: { associate(id, callback) { state.commands[id] = callback; } },
+      onReady: async () => ({ host: "Word", platform }), HostType: { Word: "Word" },
+      VisibilityMode: { taskpane: "Taskpane", hidden: "Hidden" },
+      addin: { async onVisibilityModeChanged(handler) { state.handlers.visibility = handler; } },
+      actions: {
+        associate(id, callback) { state.commands[id] = callback; },
+        async getShortcuts() {
+          state.shortcutReads++;
+          if (state.readError) throw state.readError;
+          return { ...state.bindings };
+        },
+        async areShortcutsInUse(combos) {
+          state.checks.push(combos);
+          if (state.checkError) throw state.checkError;
+          return combos.map(shortcut => ({ shortcut, inUse: state.inUse.has(shortcut) }));
+        },
+        async replaceShortcuts(changes) {
+          state.writes.push(changes);
+          if (state.writeError) throw state.writeError;
+          for (const [id, combo] of Object.entries(changes)) state.bindings[id] = combo ?? keys[id];
+        }
+      },
       context: {
+        platform,
         requirements: { isSetSupported: (name, version) => {
           if (name === "WordApiDesktop") return desktopColors;
           if (name === "WordApi") return version === "1.3" || (version === "1.4" ? tracking : events);
@@ -186,5 +209,9 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
     replace(state.caret, state.caret, text);
     await change();
   }
-  return { host, state, type, change, replace };
+  async function press(combo) {
+    const id = Object.keys(state.bindings).find(id => state.bindings[id] === combo);
+    return state.commands[id]?.();
+  }
+  return { host, state, type, change, replace, press };
 }

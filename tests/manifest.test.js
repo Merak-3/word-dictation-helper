@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { actions } from "../js/word.js";
+import { defaultShortcuts, shortcutLabels, shortcutNames } from "../js/shortcuts.js";
 
 const file = path => new URL("../" + path, import.meta.url);
 const read = path => readFileSync(file(path), "utf8");
@@ -38,13 +39,15 @@ test("共享运行时、功能文件和任务窗格使用同一个 URL，资源�
   assert.match(read("taskpane.html"), /https:\/\/appsforoffice.microsoft.com\/lib\/1\/hosted\/office.js/);
 });
 
-test("三个快捷键均绑定到实现，并与面板键帽一致", () => {
+test("动作、只读默认键位和 Mac 键帽与清单一致，面板不写死键位", () => {
   const config = JSON.parse(read("shortcuts.json"));
   assert.deepEqual(config.actions.map(item => item.id), Object.keys(actions));
   assert.deepEqual(config.shortcuts.map(item => item.action), Object.keys(actions));
-  const labels = [...read("taskpane.html").matchAll(/<kbd>(.*?)<\/kbd>/g)].map(match => match[1]);
-  for (const [i, {key}] of config.shortcuts.entries()) {
-    assert.equal(key.mac, labels.slice(i * 3, i * 3 + 3).join("+"));
+  assert.deepEqual(Object.keys(shortcutNames), Object.keys(actions));
+  assert.doesNotMatch(read("taskpane.html"), /<kbd>|<template id="keys"/);
+  for (const { action, key } of config.shortcuts) {
+    assert.equal(defaultShortcuts[action], key.default);
+    assert.equal(shortcutLabels(key.default, { mac: true }).join("+"), key.mac.replace("Ctrl", "Control"));
     assert.equal(key.default, key.mac.replace("Option", "Alt"));
     assert.doesNotMatch(key.mac, /Tab|Return/);
   }

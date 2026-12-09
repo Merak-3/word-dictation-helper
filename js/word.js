@@ -3,6 +3,7 @@ import {
   tokenize, compare, startPractice, nextHint, followHint, recordHint, hintPassed, colorPlan
 } from "./practice.js?v=6";
 import { decodeColor, hintStamp, makeMark, originalColor, parseMark, rgb } from "./marks.js";
+import { createShortcutEditor } from "./shortcut-editor.js";
 
 const tag = "dictation-hint";
 const hintMark = "dictation-mark-hint", errorMark = "dictation-mark-error";
@@ -327,6 +328,7 @@ export const actions = { DictationHint: "hint", DictationSubmit: "submit", Dicta
 
 export function createWordBridge(view, host = globalThis) {
   const { Office } = host;
+  const shortcuts = createShortcutEditor(state => view.shortcuts?.(state));
   let Word;
   let session = null, ready = false, events = false, lastStart = null;
   let queue = Promise.resolve(), polling = false, timer, editRevision = 0;
@@ -575,6 +577,7 @@ export function createWordBridge(view, host = globalThis) {
   }
 
   function command(action) {
+    if (shortcuts.recording) return Promise.resolve();
     if (!ready) {
       view.message("请先在支持此加载项的 Word 文档中打开默写助手。", true);
       return Promise.resolve();
@@ -612,18 +615,32 @@ export function createWordBridge(view, host = globalThis) {
     features.tracking = supports("WordApi", "1.4");
     features.desktopColors = supports("WordApiDesktop", "1.3");
     features.revisions = supports("WordApi", "1.6");
-    let shortcuts = supports("SharedRuntime", "1.1") && supports("KeyboardShortcuts", "1.1")
-      && !!Office.actions?.associate;
-    if (shortcuts) {
+    let associated = supports("SharedRuntime", "1.1") && supports("KeyboardShortcuts", "1.1")
+      && typeof Office.actions?.associate === "function";
+    if (associated) {
       try {
         for (const [id, action] of Object.entries(actions)) {
           // 快捷键可在面板关闭时启动共享运行时。先等基线初始化，避免吞掉首次按键。
           Office.actions.associate(id, async () => {
+            if (shortcuts.recording) return;
             await initializing;
             return command(action);
           });
         }
-      } catch { shortcuts = false; }
+      } catch { associated = false; }
+    }
+    const platform = info.platform ?? Office.context.platform;
+    const web = platform === "OfficeOnline";
+    const mac = platform === "Mac" || (web && /Mac/.test(host.navigator?.platform));
+    const bindings = shortcuts.connect(associated ? Office.actions : null, { mac, web });
+    if (associated && Office.VisibilityMode && Office.addin?.onVisibilityModeChanged) {
+      // 共享运行时可能在窗格关闭后继续运行。隐藏时结束录制，重开时重新读取漫游键位。
+      try {
+        await Office.addin.onVisibilityModeChanged(({ visibilityMode }) => {
+          if (visibilityMode === Office.VisibilityMode.taskpane) return shortcuts.refresh();
+          shortcuts.cancel();
+        });
+      } catch { /* 仍可由面板失焦事件结束录制，并在设置页手动重新读取。 */ }
     }
     if (features.revisions) {
       try {
@@ -651,9 +668,10 @@ export function createWordBridge(view, host = globalThis) {
       catch { /* 定时检查仍可工作 */ }
       timer = host.setInterval(poll, 400);
     }
+    await bindings;
     ready = true;
     const warnings = [];
-    if (!shortcuts) warnings.push("当前 Word 不支持自定义快捷键，请使用面板按钮。");
+    if (!associated) warnings.push("当前 Word 不支持自定义快捷键，请使用面板按钮。");
     view.connection(events ? "ready" : "poll", warnings.join(""));
   }
 
@@ -672,5 +690,5 @@ export function createWordBridge(view, host = globalThis) {
     });
   }
 
-  return { connect, command, settingsChanged, stopPolling: () => host.clearInterval(timer) };
+  return { connect, command, settingsChanged, shortcuts, stopPolling: () => host.clearInterval(timer) };
 }

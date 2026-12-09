@@ -4,7 +4,7 @@
 
 面向 **Word for Mac 16.115.3**。安装只需要浏览器、访达和 Word。使用已发布的安装页时，直接从[第二步](#download)开始。自己发布需要一个 GitHub 账号，练习时无需登录插件，也不用安装开发工具。
 
-> **先保护自己的词库。** 网站里只放插件和示例。个人词库与设置保存在当前 Mac 的 Word 网页存储中。换电脑、更换网址、清理缓存或重装 Office 前，请先[导出 JSON 备份](#backup)。请勿把自己的词库、备份或练习文档上传到 GitHub。
+> **先保护自己的词库。** 网站里只放插件和示例。个人词库与练习设置保存在当前 Mac 的 Word 网页存储中。自定义快捷键由 Microsoft 365 单独保存。换电脑、更换网址、清理缓存或重装 Office 前，请先[导出 JSON 备份](#backup)。请勿把自己的词库、备份或练习文档上传到 GitHub。
 
 ## 第一步　在 GitHub 开启 Pages
 
@@ -55,6 +55,8 @@
 
 ## 第四步　用 apple 试一次
 
+本指南的示例使用默认快捷键。改过键时，请按「练习」页显示的实际组合。
+
 1. 点面板的 **载入示例 → 确认导入**。也可在「词库 → 批量导入 → 选择本机文件」选刚下载的 `sample.csv`。预览共 5 条，第一次导入后可以在词库里找到 `apple`。
 2. 点击 Word 正文，在新的一行输入 `apple（`。中间没有空格，只打左括号。等待面板显示「正在默写」和 **apple**。此时词库暂时锁定，不显示正确释义。
 3. 在正文按回车换行，输入 `One`，再打一个空格。按一次 **Control + Option + H**，光标后只出现灰色 `a`，再按一次变为灰色 `apple`。光标留在灰字前。自行打出 `apple`，灰字会消失，自己输入的 `apple` 显示为提示色。
@@ -67,15 +69,26 @@
 
 以上图片来自浏览器中的模拟 Word 环境，Mac 的字体和菜单位置可能不同。
 
-### 快捷键
+### 快捷键（可在设置页修改）
 
-先点击 Word 正文，同时按下三个键。**Ctrl** 即 **Control（⌃）**，**Option（⌥）** 也标作 **Alt**。快捷键在「设置」页只读显示，也能直接点击面板按钮。
+使用快捷键前，先点 Word 正文，再同时按下组合键。**Ctrl** 即 **Control（⌃）**，**Option（⌥）** 也标作 **Alt**，**⌘** 是 Command。也可以直接点击练习页按钮。
 
-| 操作 | Mac | 默认键位 | 面板按钮 |
+| 操作 | Mac 默认键位 | 其他平台默认键位 | 面板按钮 |
 | --- | --- | --- | --- |
 | 提示（逐字母时开始或重新开始跟随） | Control + Option + H | Ctrl + Alt + H | 提示 |
 | 交卷 | Control + Option + J | Ctrl + Alt + J | 交卷 |
 | 一键清理整篇文档 | Control + Option + X | Ctrl + Alt + X | 一键清理 |
+
+**把提示键改成 Control + Option + K**
+
+1. 在 Word 登录 Microsoft 365。打开 **默写助手 → 设置**，往下找到 **正文快捷键**，在「提示」这一行点 **更改**。
+2. 让焦点留在面板中，同时按下 **Control + Option + K**。确认「新组合」显示正确后，点 **保存**。按错可以直接重按。点「取消」、切换标签页或离开面板都会放弃未保存的录制。
+3. 如果 Word 或其他加载项已占用这个组合，点 **取消** 换一个，或点 **仍然保存**。第一次在正文使用时，Word 可能会让你选择执行哪个操作。
+4. 在「练习」页核对新键位。点回正文，输入 `apple（`，用新组合试一次。原来的 H 组合不再触发提示。要改回 H，在「设置」里点「提示」这一行的 **恢复默认**。交卷和一键清理也可分别修改。
+
+录制时会暂停本插件的快捷键。主键可用一个字母、数字、减号、下划线或加号，配合 Control、Option 或 Mac 上的 ⌘，也可同时加 Shift。单独的字母、仅加 Shift、Tab、回车和方向键都不能用。三个操作的组合不能重复。网页版 Word 还会保留剪切、复制、粘贴等浏览器快捷键。
+
+自定义键位由 Microsoft 365 按账号漫游，**Mac、Windows 和网页版分别保存**。在同一平台重新打开 Word 后，面板从 Office 读取当前组合。快捷键不写入本机词库，也不随 JSON 备份导出或恢复。[微软的改键与保存说明](https://learn.microsoft.com/en-us/office/dev/add-ins/design/keyboard-shortcuts#turn-on-shortcut-customization-for-specific-users)
 
 ### 设置提示方式
 
@@ -149,7 +162,7 @@ public administration,"The study of government, policy and public services"
 <a id="backup"></a>
 ## 备份、恢复和更新
 
-1. 打开「词库 → 导出备份」。要换电脑、重装或升级，优先点 **导出 JSON**，保留词库及全部设置。只需要两列表格时点 **导出 CSV**。在「下载」文件夹确认文件已保存并且大小不为零。
+1. 打开「词库 → 导出备份」。要换电脑、重装或升级，优先点 **导出 JSON**，保留词库及本机练习设置。快捷键由 Microsoft 365 单独保存。只需要两列表格时点 **导出 CSV**。在「下载」文件夹确认文件已保存并且大小不为零。
 2. 如果 Word 没有下载，点击「选中全部内容」，按 ⌘ C。打开 Mac 的「文本编辑」，新建文档，选「格式 → 制作纯文本」，再粘贴并以 UTF-8 保存。文件名用 `dictation-backup.json` 或 `dictation-backup.csv`，去掉多余的 `.txt`。
 3. 恢复时在「词库 → 批量导入 → 选择本机文件」里选备份。JSON 默认勾选「同时恢复备份中的设置」。核对预览，选择重名处理方式，再确认导入。要完整复原到新设备，请在空词库中导入 JSON。
 4. 更新时，在原仓库上传新版文件，保持原网址。等待 Pages 完成发布，再从安装页下载新清单，退出 Word，替换 `wef` 里的旧清单，重新打开 Word。旧词库如未显示，按第 3 步导入备份。
@@ -172,7 +185,15 @@ public administration,"The study of government, policy and public services"
 
 **快捷键没有反应**
 
-先点正文，检查是否按了 Control 而非 ⌘。遇到冲突对话框，选择「默写助手」对应的 Hint、Submit 或 Cancel。清理键沿用原来的 Cancel 名称。此前选错时，在 Word 顶部搜索框查找 **Reset Office Add-in Shortcut Preferences**，有的版本写作 **Reset Office Add-ins shortcut preferences**。执行后再按快捷键并重新选择。若搜不到，可从「自定义功能区」的所有命令中查找。系统辅助功能、其他加载项或自定义按键也可能占用组合，可直接使用面板按钮。[微软快捷键和冲突处理说明](https://learn.microsoft.com/en-us/office/dev/add-ins/design/keyboard-shortcuts)
+先点正文，按「练习」页显示的组合，注意区分 Control 和 ⌘。遇到冲突对话框，选择「默写助手」对应的 Hint、Submit 或 Cancel。清理键沿用原来的 Cancel 名称。
+
+如果显示 **有冲突，未生效**，可以换个组合。想重新选择时，在 Word 顶部搜索框查找 **Reset Office Add-in Shortcut Preferences**，有的版本写作 **Reset Office Add-ins shortcut preferences**。这个命令会重置所有加载项的快捷键冲突选择。执行后，在正文再次按键，选中默写助手，再到「设置」点「重新读取快捷键」。若搜不到，可从「自定义功能区」的所有命令中查找。[微软快捷键和冲突处理说明](https://learn.microsoft.com/en-us/office/dev/add-ins/design/keyboard-shortcuts)
+
+**没有「更改」按钮，或快捷键保存失败**
+
+- 请在 Word 内登录 Microsoft 365。匿名用户无法改键。若提示版本不支持，请先更新 Word。Mac 版需 16.88（24081116）及以上，Windows 版需支持此接口的 2408（17928.20114）及以上版本。也可使用网页版 Word 或练习页按钮。[微软支持的版本](https://learn.microsoft.com/en-us/javascript/api/requirement-sets/common/keyboard-shortcuts-requirement-sets)
+- 提示重复时，先给占用该组合的另一个操作改键。提示 Word 不接受组合时，试试 Control + Option 加另一个字母。未通过检查或保存失败时，原组合不变。
+- 如果提示无法读取，检查网络和登录状态，点「重新读取快捷键」。若提示 Word 已接受更改但无法确认新键位，先重新读取，再按面板显示的组合测试。
 
 **更新后仍显示旧版**
 
@@ -195,7 +216,8 @@ public administration,"The study of government, policy and public services"
 ## 实现说明
 
 - 插件为静态 HTML、CSS 和原生 JavaScript 模块。加载项专用 XML 清单启用 SharedRuntime 1.1 和 KeyboardShortcuts 1.1。任务窗格、功能文件和长生命周期运行时按[微软的共享运行时要求](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/configure-your-add-in-to-use-a-shared-runtime)共用 `taskpane.html`。快捷键由 `ExtendedOverrides` 加载 `shortcuts.json`。微软的自定义组合键指南未将 Return 列入可用主键，所以交卷选用 J，避开 Tab。
-- `js/word.js` 负责所有 Office 调用。优先用 WordApi 1.6 的段落变更与新增事件，不支持或注册失败时用选区变化和 400 毫秒轮询比较段落内容。跨行作答通过 Word 跟踪范围定位。为防止误改同名文字，标色前在答案范围内核对字符位置。超过 Word 单次查找上限的超长词或无法准确定位的内容会跳过标色，并在交卷时提示。
+- `js/shortcuts.js` 按物理键位识别和校验组合。`js/shortcut-editor.js` 通过 [Office.actions](https://learn.microsoft.com/en-us/javascript/api/office/office.actions?view=common-js) 读取键位、检查占用、保存和恢复默认值。两页共用 Office 回读的结果。缺少改键接口时只读显示，无法读取时注明显示的是默认值或上次读取的组合。
+- `js/word.js` 负责 Word 文档操作和快捷键绑定。优先用 WordApi 1.6 的段落变更与新增事件，不支持或注册失败时用选区变化和 400 毫秒轮询比较段落内容。跨行作答通过 Word 跟踪范围定位。为防止误改同名文字，标色前在答案范围内核对字符位置。超过 Word 单次查找上限的超长词或无法准确定位的内容会跳过标色，并在交卷时提示。
 - 只有手动提示或交卷时需要补登记，才通过 [Word 段落接口](https://learn.microsoft.com/en-us/javascript/api/word/word.paragraph#word-word-paragraph-getpreviousornullobject-member(1)) 批量读取当前段光标前的文字和至多 4 个前段。插件在本机跳过已配对的括号和前面没有词条的左括号，再跟踪命中的左括号起点。
 - 逐字母跟随使用[段落事件](https://learn.microsoft.com/en-us/office/dev/add-ins/word/word-add-ins-events)，在原[灰字控件](https://learn.microsoft.com/en-us/javascript/api/word/word.contentcontrol)内替换字母。输入过快时会合并事件，必要时暂时撤下灰字，等读到最新作答再继续。若光标离开提示位置、选中了文字或手动改了灰字，检测到后会停止跟随。请把光标放回作答末尾，再按提示键。
 - **延迟与限制**　每次更新通常要与 Word 同步 2～3 次。在 Windows 的模拟 Word 测试中，每次同步人为等待 25 毫秒，输入 `keeps`、空格和 `th` 时，单次更新用时约 62～100 毫秒。这个数字只反映模拟环境。Mac 上还要加上 Word 发出事件的时间，输入法可能合并多次输入，兼容模式还可能多等一个轮询周期。插件只能根据收到的文档变化更新，快速输入时可能跳过中间字母。

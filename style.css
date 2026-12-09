@@ -39,7 +39,7 @@ button.link { padding:5px 0; min-height:32px; font-size:13px; border:0; font-wei
 button.link:hover:not(:disabled) { text-decoration:underline; background:transparent }
 .compact { padding:6px 12px; min-height:33px; font-size:13px }
 :focus-visible,.file-button:focus-within { outline:2px solid var(--accent); outline-offset:2px }
-.row,.brand,.pane-head,.setting,.shortcuts>div { display:flex; align-items:center; gap:9px; min-width:0 }
+.row,.brand,.pane-head,.setting,.key-line { display:flex; align-items:center; gap:9px; min-width:0 }
 .row:not(.between,.minor)>* { flex:1 1 0; min-width:0 }
 .between,.pane-head,.setting,.row.minor { justify-content:space-between }
 .wide,.file-button { width:100% }
@@ -66,10 +66,17 @@ main { padding:18px 18px 26px }
 .paper { margin:14px auto 8px; font-size:20px; padding:8px 10px; border-radius:8px; background:var(--field); font-family:Georgia,serif }
 .cursor { color:var(--accent); border-right:2px solid }
 .shortcuts,.group { border:1px solid var(--line); border-radius:11px; padding:0 13px; background:var(--field) }
-.shortcuts>div,.setting { min-height:44px; font-size:13px }
-.shortcuts>div { gap:4px }
-.shortcuts>div+div,.setting+.setting,.entry+.entry { border-top:1px solid var(--line) }
-.shortcuts span { margin-right:auto }
+.key-row,.setting { min-height:44px; font-size:13px }
+.key-row+.key-row,.setting+.setting,.entry+.entry { border-top:1px solid var(--line) }
+.key-row { padding:10px 0 }
+.key-line,.key-prompt { flex-wrap:wrap; justify-content:space-between; gap:6px }
+.keycaps,.key-prompt,.key-actions { display:flex; align-items:center; flex-wrap:wrap }
+.keycaps { gap:4px }
+.key-actions { justify-content:flex-end; gap:14px; margin-top:8px }
+.key-edit { margin-top:10px; padding:10px; background:var(--wash); border-radius:8px }
+.key-prompt { color:var(--accent); outline:none; min-height:24px }
+.key-edit .row { margin-top:10px }
+.key-conflict { color:var(--danger) }
 kbd { background:var(--key); border:1px solid var(--line); box-shadow:0 1px var(--line); border-radius:5px; padding:1px 6px; font:500 12px/1.55 -apple-system,"Segoe UI",sans-serif; min-width:24px; text-align:center }
 .share-cleanup h3 { margin:18px 0 4px }
 .share-cleanup p { margin:0 0 10px; font-size:13px }
@@ -131,5 +138,4 @@ input[type=color]::-webkit-color-swatch { border:0; border-radius:4px }
 @media (max-width:225px) {
   [role=tab] svg,.connection { display:none }
   .row:not(.minor,.between) { flex-direction:column; align-items:stretch }
-  .shortcuts>div { flex-wrap:wrap; padding:6px 0 }
 }

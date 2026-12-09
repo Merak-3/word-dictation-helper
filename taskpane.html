@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>默写助手</title>
   <link rel="icon" href="assets/icon-32.png">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=8">
   <!-- Word 的任务窗格与快捷键运行时共用此页。 -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <script type="module" src="js/panel.js?v=7"></script>
+  <script type="module" src="js/panel.js?v=8"></script>
 </head>
 <body class="pane">
   <header class="pane-head">
@@ -68,7 +68,8 @@
         <button id="again" class="wide">继续练习</button>
       </div>
       <h3>正文快捷键</h3>
-      <div class="shortcuts"></div>
+      <div class="shortcuts" id="practice-keys"></div>
+      <p class="minor" id="practice-keys-note" hidden></p>
       <section class="share-cleanup" aria-labelledby="share-title">
         <h3 id="share-title">发送前清理</h3>
         <p>结束练习，删除全文灰色提示，还原所有标记词的原色。保留正文和其他格式。</p>
@@ -120,7 +121,7 @@
       </div>
       <div id="export" hidden>
         <h2>导出备份</h2>
-        <p>CSV 可用表格软件打开。JSON 保留词库和设置，适合换电脑或清理缓存前备份。</p>
+        <p>CSV 可用表格软件打开。JSON 保留词库和本机练习设置。快捷键由 Microsoft 365 单独保存。</p>
         <div class="row"><button id="csv">导出 CSV</button><button class="primary" id="json">导出 JSON</button></div>
         <div id="copy-backup" hidden>
           <label>没有下载文件时，可复制下方全部内容，另存为纯文本文件。
@@ -166,14 +167,14 @@
         <label class="setting">错误色<input type="color" id="errorColor"></label>
         <label class="setting">提示灰字颜色<input type="color" id="hintColor"></label>
       </div>
-      <h3>正文快捷键</h3><div class="shortcuts"></div>
-      <p class="minor">设置自动保存在本机。</p>
+      <p class="minor">以上练习设置自动保存在本机。</p>
+      <h3>正文快捷键</h3>
+      <p class="minor">登录 Microsoft 365 后可以改键。快捷键按平台分别保存，不随词库备份。</p>
+      <p class="notice" id="shortcut-message" role="status" hidden></p>
+      <div class="shortcuts" id="settings-keys"></div>
+      <p class="minor" id="settings-keys-note" role="status" hidden></p>
+      <button id="reload-keys" class="link" hidden>重新读取快捷键</button>
     </section>
   </main>
-  <template id="keys">
-    <div><span>提示</span><kbd>Ctrl</kbd><kbd>Option</kbd><kbd>H</kbd></div>
-    <div><span>交卷</span><kbd>Ctrl</kbd><kbd>Option</kbd><kbd>J</kbd></div>
-    <div><span>一键清理</span><kbd>Ctrl</kbd><kbd>Option</kbd><kbd>X</kbd></div>
-  </template>
 </body>
 </html>

@@ -1,6 +1,7 @@
 import { termKey } from "./practice.js?v=6";
 import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=6";
-import { createWordBridge } from "./word.js?v=7";
+import { createWordBridge } from "./word.js?v=8";
+import { shortcutLabels, shortcutNames } from "./shortcuts.js";
 import { download } from "./download.js";
 
 const $ = id => document.getElementById(id);
@@ -30,6 +31,7 @@ function element(tag, text, style) {
 }
 function tab(name) {
   if (practicing && name === "library") return;
+  if (name !== "settings") word.shortcuts.cancel();
   message("");
   for (const button of tabs) {
     const active = button.getAttribute("aria-controls") === name;
@@ -53,8 +55,81 @@ for (const button of tabs) {
     next.focus();
   };
 }
-for (const container of document.querySelectorAll(".shortcuts")) {
-  container.append($("keys").content.cloneNode(true));
+
+function keycaps(combo, platform) {
+  if (combo === null) return element("span", "有冲突，未生效", "key-conflict");
+  const group = element("span", "", "keycaps");
+  for (const key of shortcutLabels(combo, platform)) group.append(element("kbd", key));
+  return group;
+}
+
+function keyButton(text, name, handler, style, disabled = false) {
+  const button = element("button", text, style);
+  button.setAttribute("aria-label", name + " · " + text);
+  button.disabled = disabled;
+  button.onclick = handler;
+  return button;
+}
+
+function renderKeyEdit(row, edit, platform) {
+  const { phase, id, combo, error } = edit;
+  const box = element("div", "", "key-edit");
+  const pending = phase === "checking" || phase === "saving";
+  const prompt = element("div", "", "key-prompt");
+  prompt.tabIndex = -1;
+  prompt.setAttribute("role", "status");
+  if (combo) prompt.append(edit.reset ? "默认组合" : "新组合", keycaps(combo, platform));
+  else prompt.textContent = error || "请在面板中按下新组合";
+  if (error) prompt.classList.add("key-conflict");
+  box.append(prompt);
+  if (phase === "confirm") {
+    const warning = element("p", "这个组合已被 Word 或其他加载项使用，按下时 Word 可能会让你选择。", "key-conflict");
+    warning.setAttribute("role", "alert");
+    box.append(warning);
+  }
+  const buttons = element("div", "", "row");
+  const label = { checking: "检查中…", confirm: "仍然保存", saving: "保存中…", record: "保存" }[phase];
+  buttons.append(keyButton("取消", shortcutNames[id], word.shortcuts.cancel, "compact", phase === "saving"),
+    keyButton(label, shortcutNames[id], word.shortcuts.save, "compact primary", pending || !combo));
+  box.append(buttons);
+  row.append(box);
+}
+
+function renderShortcuts({ values, platform, edit, loading, reason, fallback, canRead, message, error }) {
+  const notes = [];
+  if (loading) notes.push("正在读取 Word 快捷键…");
+  else if (reason) notes.push(reason + (fallback ? "列表仅显示默认组合。" : error ? "列表为上次读取的组合。" : ""));
+  const conflict = Object.values(values).includes(null);
+  if (conflict) notes.push("在 Word 中搜索 Reset Office Add-in Shortcut Preferences，重置后按快捷键重新选择，再到设置页重新读取。");
+  for (const page of ["practice", "settings"]) {
+    const list = $(page + "-keys");
+    list.replaceChildren();
+    for (const [id, name] of Object.entries(shortcutNames)) {
+      const row = element("div", "", "key-row");
+      const line = element("div", "", "key-line");
+      line.append(element("span", name), keycaps(values[id], platform));
+      row.append(line);
+      if (page === "settings" && !reason && !loading) {
+        if (edit?.id === id) renderKeyEdit(row, edit, platform);
+        else {
+          const tools = element("div", "", "key-actions");
+          tools.append(keyButton("恢复默认", name, () => word.shortcuts.reset(id), "link", !!edit),
+            keyButton("更改", name, () => word.shortcuts.start(id), "compact", !!edit));
+          row.append(tools);
+        }
+      }
+      list.append(row);
+    }
+    note(page + "-keys-note", notes.join(""));
+  }
+  $("reload-keys").hidden = !canRead || !!(loading || edit);
+  $("shortcut-message").classList.toggle("error", !!error);
+  note("shortcut-message", message);
+  if (edit && !$("settings").hidden) {
+    const prompt = document.querySelector(".key-prompt");
+    prompt.focus({ preventScroll: true });
+    prompt.parentElement.scrollIntoView({ block: "nearest" });
+  } else if (message && !$("settings").hidden) $("shortcut-message").scrollIntoView({ block: "nearest" });
 }
 
 function welcome() {
@@ -108,8 +183,23 @@ function connection(state, warning) {
   note("host-warning", warning);
 }
 const word = createWordBridge({
-  entries: () => data.entries, settings: () => data.settings, connection, practice, message
+  entries: () => data.entries, settings: () => data.settings, connection, practice, message, shortcuts: renderShortcuts
 });
+renderShortcuts(word.shortcuts.state);
+$("reload-keys").onclick = () => word.shortcuts.refresh();
+window.addEventListener("keydown", event => {
+  if (!word.shortcuts.recording) return;
+  // 允许用 Tab 移到取消或保存，再用键盘操作按钮。Tab 本身不会成为组合键。
+  const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+  if (plain && event.code === "Tab") return;
+  if (plain && ["Enter", "Space"].includes(event.code) && event.target.closest?.("button")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  word.shortcuts.keyDown(event);
+}, true);
+window.addEventListener("keyup", word.shortcuts.keyUp, true);
+window.addEventListener("blur", word.shortcuts.cancel);
+document.addEventListener("visibilitychange", () => { if (document.hidden) word.shortcuts.cancel(); });
 for (const action of ["hint", "submit", "cancel"]) $(action).onclick = () => word.command(action);
 for (const action of ["hint", "submit"]) $("resume-" + action).onclick = $(action).onclick;
 $("clean").onclick = async () => {
