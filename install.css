@@ -1,0 +1,36 @@
+.installation { background:var(--soft); min-height:100vh; padding:0 24px 35px; font-size:15px }
+.installation>* { max-width:750px; margin:auto }
+.installation header { padding:28px 0; display:flex; align-items:center; justify-content:space-between; color:var(--muted); font-size:14px }
+.brand { color:var(--ink); font-size:19px }
+main { padding:0 }
+.intro,.instructions { padding:32px 40px; border-radius:20px }
+.intro { display:flex; align-items:center; justify-content:space-between; gap:20px; background:var(--wash) }
+.intro img { width:35%; height:auto }
+.intro h1 { font-size:clamp(24px,4.8vw,32px); line-height:1.35; margin-bottom:12px }
+.intro p { max-width:26em; margin:0; line-height:1.8 }
+.instructions { border:1px solid var(--line); background:var(--bg); margin-top:20px }
+.instructions h2 { font-size:21px }
+ol { list-style:none; counter-reset:step; padding:0; margin:0 }
+li { position:relative; padding-left:42px; margin-top:25px }
+li::before {
+  position:absolute; left:0; top:-2px; content:counter(step); counter-increment:step;
+  width:29px; height:29px; background:var(--wash); border-radius:50%; font-weight:650;
+  color:var(--accent); text-align:center; line-height:29px;
+}
+h3 { font-size:16px; margin:0 }
+li p { margin:6px 0 10px }
+li:last-child p:last-child { margin-bottom:0 }
+.path { display:flex; gap:12px; justify-content:space-between; align-items:center; background:var(--soft); border:1px solid var(--line); padding:6px 13px; border-radius:10px }
+code { user-select:all; font-size:13px }
+.path button { flex:none }
+#manifest { margin:4px 16px 4px 0; font-size:14px; padding:10px 16px }
+a { font-size:14px; white-space:nowrap; display:inline-block }
+footer { color:var(--muted); font-size:13px; text-align:center; padding-top:22px }
+@media(max-width:600px) {
+  .installation { padding:0 14px 25px }
+  .intro,.instructions { padding:23px 18px }
+  .intro img { display:none }
+  li { padding-left:33px }
+  li::before { top:1px; width:23px; height:23px; line-height:23px }
+  .path { flex-direction:column; align-items:start; gap:0 }
+}

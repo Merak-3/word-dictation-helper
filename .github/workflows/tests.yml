@@ -1,0 +1,15 @@
+name: 默写助手测试
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test
+      - name: 检查 XML 语法
+        run: python3 -c "import xml.etree.ElementTree as ET; ET.parse('manifest.xml')"

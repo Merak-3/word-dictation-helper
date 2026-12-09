@@ -1,0 +1,13 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/office-js/extended-manifest.schema.json",
+  "actions": [
+    { "id": "DictationHint", "type": "ExecuteFunction", "name": "Hint" },
+    { "id": "DictationSubmit", "type": "ExecuteFunction", "name": "Submit" },
+    { "id": "DictationCancel", "type": "ExecuteFunction", "name": "Cancel" }
+  ],
+  "shortcuts": [
+    { "action": "DictationHint", "key": { "default": "Ctrl+Alt+H", "mac": "Ctrl+Option+H" } },
+    { "action": "DictationSubmit", "key": { "default": "Ctrl+Alt+J", "mac": "Ctrl+Option+J" } },
+    { "action": "DictationCancel", "key": { "default": "Ctrl+Alt+X", "mac": "Ctrl+Option+X" } }
+  ]
+}

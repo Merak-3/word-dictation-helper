@@ -1,0 +1,150 @@
+# 默写助手 · Dictation Helper
+
+在 Word 正文输入 `apple（`，就能凭记忆写出释义。卡住时按一次看首字母，再按一次看完整单词。交卷后，Word 标出错词和多写的词，面板告诉你漏了什么。
+
+面向 **Word for Mac 16.115.3**。安装只需要浏览器、访达和 Word。使用已发布的安装页时，直接从[第二步](#download)开始。自己发布需要一个 GitHub 账号，练习时无需登录插件，也不用安装开发工具。
+
+> **先保护自己的词库。** 网站里只放插件和示例。个人词库与设置保存在当前 Mac 的 Word 网页存储中。换电脑、更换网址、清理缓存或重装 Office 前，请先[导出 JSON 备份](#backup)。请勿把自己的词库、备份或练习文档上传到 GitHub。
+
+## 第一步　在 GitHub 开启 Pages
+
+本项目已配置到 [Merak-3/word-dictation-helper](https://github.com/Merak-3/word-dictation-helper) 的 `main` 分支。仓库管理员只需开启一次 Pages。**如果[安装页](https://merak-3.github.io/word-dictation-helper/)已经能打开，直接从第二步开始。**
+
+1. 用有仓库管理权限的账号登录 GitHub，直接打开 [Settings → Pages](https://github.com/Merak-3/word-dictation-helper/settings/pages)。也可以先进入仓库，再点顶部的 **Settings**，在左侧找到 **Pages**。
+2. 在 **Build and deployment** 下按下表选择。网站使用仓库根目录的静态文件，无需自己运行构建命令。
+
+   | 页面上的选项 | 选择的值 |
+   | --- | --- |
+   | Source（发布来源） | **Deploy from a branch** |
+   | Branch（分支） | **main** |
+   | Folder（右侧的目录菜单） | **/ (root)** |
+
+3. 点 **Save**。保持 **Custom domain** 为空。等几分钟，刷新页面。出现 **Visit site** 后点击它，或直接访问[默写助手安装页](https://merak-3.github.io/word-dictation-helper/)。
+4. 首次发布可能需要几分钟。若仍显示 404，打开仓库的 [Actions](https://github.com/Merak-3/word-dictation-helper/actions)，查看 Pages 部署任务是否完成。「默写助手测试」单独检查插件功能。设置界面可对照 [GitHub 官方图示](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site#publishing-from-a-branch)。
+
+<a id="download"></a>
+## 第二步　下载已填好网址的清单
+
+1. 在 Mac 上打开 [https://merak-3.github.io/word-dictation-helper/](https://merak-3.github.io/word-dictation-helper/)。加载项需要读写当前文档才能插入提示和标色，请核对网站地址。
+2. 点击蓝色的 **下载 manifest.xml**。浏览器如有询问，允许下载。仓库中的 [manifest.xml](manifest.xml) 已填好上述网址，可直接使用，无需手动修改。
+3. 在访达的「下载」中找到 `manifest.xml`，确认扩展名是 `.xml`，末尾没有 `.txt`。需要试用文件导入时，再点网页上的「下载示例词库」。
+
+![默写助手安装页，点击蓝色按钮下载清单](docs/images/install.png)
+
+<details>
+<summary>仅在以后迁移网站时修改网址</summary>
+
+本仓库的清单固定使用 `https://merak-3.github.io/word-dictation-helper/`。若以后迁移到其他 Pages 网站，请先导出 JSON 备份。用文本编辑器在 `manifest.xml` 中将上述完整网址全部替换为新网址，保留最后的斜杠。共有 9 处，涵盖图标、帮助页、任务窗格、共享运行时和快捷键。同步更新安装页显示的网址、文档和 `tests/manifest.test.js` 中的网站地址，重新发布后再下载并替换 Mac 上的清单。微软命名空间和 Office.js 地址保持原样。
+
+</details>
+
+## 第三步　在 Mac 安装
+
+1. 保存所有 Word 文档。在 Word 中按 **⌘ Q** 彻底退出。
+2. 点程序坞里的蓝白笑脸，打开「访达」。在屏幕顶端点「前往 → 前往文件夹…」，也可以按 **⇧ ⌘ G**。
+3. 复制下方整行，粘贴到弹出的框里，按回车。开头的 `~` 也要保留。
+
+   ```text
+   ~/Library/Containers/com.microsoft.Word/Data/Documents/wef/
+   ```
+
+4. 如果找不到，重新按 **⇧ ⌘ G**，输入 `~/Library/Containers/com.microsoft.Word/Data/Documents/`。在这里按 **⇧ ⌘ N** 新建文件夹，命名为小写 `wef` 并打开它。若连 Documents 都不存在，请先在这台 Mac 启动一次 Word，打开空白文档后退出，再试一次。
+5. 把第二步下载的 **manifest.xml** 拖入 `wef`。这里只需要这一个文件。更新时可替换旧版同名清单，保留其他加载项的文件。
+6. 重新打开 Word，新建空白文档。在「开始 → 加载项」里选择「默写助手」。部分界面在「插入 → 加载项 → 我的加载项」中列出它。打开后，也可以在「开始」选项卡的「默写练习」组找到按钮。
+7. 等待右上角出现「已连接」或「兼容模式」。这是本机安装，每台 Mac 都要单独操作一次。[微软的 Mac 旁加载说明](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/sideload-an-office-add-in-on-mac)
+
+## 第四步　用 apple 试一次
+
+1. 点面板的 **载入示例 → 确认导入**。也可在「词库 → 批量导入 → 选择本机文件」选刚下载的 `sample.csv`。预览共 5 条，第一次导入后可以在词库里找到 `apple`。
+2. 点击 Word 正文，在新的一行输入 `apple（`。中间没有空格，只打左括号。等待面板显示「正在默写」和 **apple**。此时词库暂时锁定，不显示正确释义。
+3. 在正文按回车换行，输入 `One`。按一次 **Control + Option + H**，光标后出现灰色 `a…`，再按一次变为灰色 `apple`。光标留在灰字前。按平常输入英文的习惯，先加一个空格，再自行打出 `apple`。灰字会消失，自己输入的 `apple` 显示为提示色。
+4. 接着输入 ` a night the doctor away`（开头有一个空格）。这次故意把 `day` 写成 `night`，并漏写 `keeps`。把光标留在 `away` 后，按 **Control + Option + J**。
+5. 应显示 **6 / 8 词**、提示 **2 次**。正文中的 `night` 为错误色，面板在正确释义中高亮 `keeps`，正文不会自动补词。
+
+| 载入示例 | 确认导入 | 正在默写 | 交卷对照 |
+| --- | --- | --- | --- |
+| ![练习首页](docs/images/welcome.png) | ![预览五条词条](docs/images/preview.png) | ![练习只展示词条](docs/images/active.png) | ![交卷显示得分和漏词](docs/images/result.png) |
+
+以上图片来自浏览器中的模拟 Word 环境，Mac 的字体和菜单位置可能不同。
+
+### 快捷键
+
+先点击 Word 正文，同时按下三个键。**Ctrl** 即 **Control（⌃）**，**Option（⌥）** 也标作 **Alt**。快捷键在「设置」页只读显示，也能直接点击面板按钮。
+
+| 操作 | Mac | 默认键位 | 面板按钮 |
+| --- | --- | --- | --- |
+| 提示 | Control + Option + H | Ctrl + Alt + H | 提示 |
+| 交卷 | Control + Option + J | Ctrl + Alt + J | 交卷 |
+| 取消并清理 | Control + Option + X | Ctrl + Alt + X | 取消本次 |
+
+### 练习规则
+
+- 左括号可用 `(` 或 `（`。不区分大小写，优先匹配最长的完整词条，`New York(` 会选择 `New York`。词条前应是行首、空白或标点。把光标移到旧括号后不会开始新练习。
+- 作答从触发括号后算到**当前光标**。可以换行，英文单词以空白分开，中文按字计算。提示取决于已写了多少个单位。中文第一次提示就给出整字。写完再按提示会显示「已到释义结尾」。
+- 正常作答请在灰字前输入。每按一次有效提示都计数。再输入其他词条和左括号会清理旧提示、切换练习。取消保留已写的正文。
+- 「标记靠提示写出的词」和「交卷时整句对照」默认打开。提示词默认橙色，错词和多写的词默认红色，错误色优先。关闭整句对照后，新练习只清理灰字，不标色、不展示答案。需要只关橙色时，单独关掉第一个开关。
+- 「标点计入对错」默认关闭，忽略英文单词两端的标点，保留内部撇号和连字符。三种颜色都能单独调整。为便于核对，建议在开始下一次练习前改好设置。
+
+## 维护词库
+
+「词库」里可新增、编辑、搜索词条或释义。点「删除」后还要确认一次。词条可以包含多个单词，`Apple` 与 `apple` 算同一个词条。
+
+**粘贴两列**　在 Excel 或 Word 里选中两列，左侧词条、右侧释义。按 ⌘ C，然后在「词库 → 批量导入」下方文本框按 ⌘ V，点「预览导入」。手工输入也可以每行用一根竖线分隔。
+
+```text
+apple | One apple a day keeps the doctor away
+春天 | 一年中的第一个季节
+```
+
+**导入 CSV**　表格软件中选「另存为 → CSV UTF-8」，再点「选择本机文件」。可省略表头。含逗号、双引号或换行的字段用双引号包住，字段内的一个双引号写成两个。可以参考 [sample.csv](sample.csv)。
+
+```csv
+term,definition
+apple,One apple a day keeps the doctor away
+public administration,"The study of government, policy and public services"
+示例,"He said ""hello""."
+```
+
+**确认重复项**　预览会显示总数、与已有词条重复的数量及文件内重名情况。默认「覆盖」用新内容更新同名词条，文件内保留最后一条。「跳过」保留原有内容，文件内保留第一条。点击「确认导入」后才写入，未涉及的原词条会保留。
+
+<a id="backup"></a>
+## 备份、恢复和更新
+
+1. 打开「词库 → 导出备份」。要换电脑、重装或升级，优先点 **导出 JSON**，保留词库及全部设置。只需要两列表格时点 **导出 CSV**。在「下载」文件夹确认文件已保存并且大小不为零。
+2. 如果 Word 没有下载，点击「选中全部内容」，按 ⌘ C。打开 Mac 的「文本编辑」，新建文档，选「格式 → 制作纯文本」，再粘贴并以 UTF-8 保存。文件名用 `dictation-backup.json` 或 `dictation-backup.csv`，去掉多余的 `.txt`。
+3. 恢复时在「词库 → 批量导入 → 选择本机文件」里选备份。JSON 默认勾选「同时恢复备份中的设置」。核对预览，选择重名处理方式，再确认导入。要完整复原到新设备，请在空词库中导入 JSON。
+4. 更新时，在原仓库上传新版文件，保持原网址。等待 Pages 完成发布，再从安装页下载新清单，退出 Word，替换 `wef` 里的旧清单，重新打开 Word。旧词库如未显示，按第 3 步导入备份。
+
+## 常见问题
+
+**Word 里看不到插件**
+
+确认已经打开可编辑文档。检查 `wef` 的位置与扩展名，确保没有多套一层文件夹，用 ⌘ Q 退出并重开 Word。确认装入的是网站下载的清单。若使用单位管理的 Mac，加载项或本机安装功能可能已被管理员停用。
+
+**网页显示 404，或面板一直在连接**
+
+检查 Pages 的分支、根目录和大小写。浏览器分别打开安装页地址后接 `taskpane.html` 和 `shortcuts.json`，应能看到面板和一段键位配置。浏览器里的「未连接」是正常现象，实际默写要在 Word 中进行。加载插件时需要能访问 GitHub Pages 和微软 Office.js 官方站点。
+
+**输入括号没有开始**
+
+先打开插件，确认词条已保存。请在普通正文中手动重新输入左括号，检查括号前没有多余空格。兼容模式有约 0.4 秒检测间隔，等到显示词条再开始作答。若删除了原触发括号，可先取消再重新触发。
+
+**快捷键没有反应**
+
+先点正文，检查是否按了 Control 而非 ⌘。遇到冲突对话框，选择「默写助手」对应的 Hint、Submit 或 Cancel。此前选错时，在 Word 顶部搜索框查找 **Reset Office Add-in Shortcut Preferences**，有的版本写作 **Reset Office Add-ins shortcut preferences**。执行后再按快捷键并重新选择。若搜不到，可从「自定义功能区」的所有命令中查找。系统辅助功能、其他加载项或自定义按键也可能占用组合，可直接使用面板按钮。[微软快捷键和冲突处理说明](https://learn.microsoft.com/en-us/office/dev/add-ins/design/keyboard-shortcuts)
+
+**更新后仍显示旧版**
+
+先导出 JSON 并确认文件可用。尝试彻底退出 Word 再打开。如果还没有更新，在任务窗格右上角的菜单中找 **Clear Web Cache（清除 Web 缓存）**，清除后重启并检查词库。此操作可能影响网页存储，必要时从备份恢复。没有这个选项时请参考[微软的 Mac 缓存说明](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/clear-cache#clear-the-office-cache-on-mac)，不要随意删掉其他加载项。
+
+**正文里还有灰字**
+
+在原文档重新打开插件，点「练习 → 清理文档中残留的提示」。该按钮会结束当前练习，并删除当前文档里所有标记为 `dictation-hint` 的内容控件及其灰字。普通灰色文字或别的控件会保留。分享或打印前可再检查一次。
+
+## 实现说明
+
+- 插件为静态 HTML、CSS 和原生 JavaScript 模块。加载项专用 XML 清单启用 SharedRuntime 1.1 和 KeyboardShortcuts 1.1。任务窗格、功能文件和长生命周期运行时按[微软的共享运行时要求](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/configure-your-add-in-to-use-a-shared-runtime)共用 `taskpane.html`。快捷键由 `ExtendedOverrides` 加载 `shortcuts.json`。微软的自定义组合键指南未将 Return 列入可用主键，所以交卷选用 J，避开 Tab。
+- `js/word.js` 负责所有 Office 调用。优先用 WordApi 1.6 的段落变更与新增事件，不支持或注册失败时用选区变化和 400 毫秒轮询比较段落内容。跨行作答通过 Word 跟踪范围定位。为防止误改同名文字，标色前在答案范围内核对字符位置。超过 Word 单次查找上限的超长词或无法准确定位的内容会跳过标色，并在交卷时提示。
+- `js/practice.js` 按词级最长公共子序列对齐。相邻未匹配部分先配对为错词，余下分别为漏写或多写。得分为正确单位数除以释义总单位数。多写内容单独列出。第一版在每条词条的 `history` 里预留练习记录字段，尚未启用累计与排序。
+- `js/library.js` 在本机 WebView 的 `localStorage` 保存词库与设置，不把它们发到网站。读取失败时保护旧数据，写入失败时提示导出。灰字在清理前是 Word 文档内容的一部分，保存文档时可能一并保存。个人备份请放在仓库之外。
+- 开发者可用 Node.js 24 在项目根目录运行 `node --test`。GitHub Actions 在推送和拉取请求时自动测试。网站不需要编译。模拟测试覆盖正文事件、光标、提示、标色和清理，实际 Mac 快捷键、输入法和 Word 原生控件行为仍需在目标版本按第四步确认。

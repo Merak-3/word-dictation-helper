@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>默写助手 · 在 Word for Mac 中安装</title>
+  <link rel="icon" href="assets/icon-32.png">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="install.css">
+  <script type="module" src="js/install.js"></script>
+</head>
+<body class="installation">
+  <header>
+    <div class="brand"><img src="assets/icon.svg" width="33" height="33" alt=""><strong>默写助手</strong></div>
+    <span>Word for Mac</span>
+  </header>
+  <main>
+    <section class="intro">
+      <div>
+        <h1>在 Word 里练习默写</h1>
+        <p>输入词条和左括号就能开始。想不起来时看一眼提示，交卷后再对照释义。</p>
+      </div>
+      <img src="assets/notebook.svg" width="248" height="138" alt="">
+    </section>
+    <section class="instructions">
+      <h2>安装默写助手</h2>
+      <ol>
+        <li>
+          <h3>下载加载项清单</h3>
+          <p>清单已配置好 <b>merak-3.github.io/word-dictation-helper/</b>，直接下载即可。</p>
+          <a class="button primary" id="manifest" href="manifest.xml" download="manifest.xml">
+            <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>下载 manifest.xml
+          </a>
+          <a href="sample.csv" download="sample.csv">下载示例词库</a>
+        </li>
+        <li>
+          <h3>把文件放入 Word 的 wef 文件夹</h3>
+          <p>保存文档，按 ⌘ Q 退出 Word。在访达按 ⇧ ⌘ G，粘贴下面的路径，按回车。</p>
+          <div class="path">
+            <code id="folder">~/Library/Containers/com.microsoft.Word/Data/Documents/</code>
+            <button class="link" id="copy">复制路径</button>
+          </div>
+          <p>打开里面的 <b>wef</b> 文件夹，没有就新建。把刚下载的 <b>manifest.xml</b> 放进去。</p>
+        </li>
+        <li>
+          <h3>在 Word 打开默写助手</h3>
+          <p>重新打开 Word 和一份空白文档。在「插入 → 加载项 → 我的加载项」或「开始 → 加载项」中选择「默写助手」。</p>
+          <p>点「载入示例 → 确认导入」，回到正文输入 <b>apple（</b>，即可试用。</p>
+        </li>
+      </ol>
+    </section>
+  </main>
+  <footer>词库和设置保存在这台 Mac 的 Word 中。清理缓存前，请在「词库」里导出 JSON 备份。</footer>
+</body>
+</html>

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>默写助手</title>
+  <link rel="icon" href="assets/icon-32.png">
+  <link rel="stylesheet" href="style.css">
+  <!-- Word 的任务窗格与快捷键运行时共用此页。 -->
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script type="module" src="js/panel.js"></script>
+</head>
+<body class="pane">
+  <header class="pane-head">
+    <div class="brand"><img src="assets/icon.svg" alt="" width="29" height="29"><h1>默写助手</h1></div>
+    <span id="connection" class="connection">连接中</span>
+  </header>
+  <nav role="tablist" aria-label="默写助手">
+    <button role="tab" id="tab-practice" aria-controls="practice" aria-selected="true">
+      <svg viewBox="0 0 24 24"><path d="m14 5 5 5M4 20l5-1L21 7l-5-5L4 14Z"/></svg>练习
+    </button>
+    <button role="tab" id="tab-library" aria-controls="library" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>词库
+    </button>
+    <button role="tab" id="tab-settings" aria-controls="settings" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24"><path d="M3 6h5m5 0h8M3 18h10m5 0h3"/><circle cx="10.5" cy="6" r="2.5"/><circle cx="15.5" cy="18" r="2.5"/></svg>设置
+    </button>
+  </nav>
+  <main>
+    <p class="notice" id="host-warning" hidden></p>
+    <p class="notice error" role="alert" id="save-warning" hidden></p>
+    <p id="message" class="notice" role="status" hidden></p>
+    <section id="practice" role="tabpanel" aria-labelledby="tab-practice">
+      <div id="welcome" class="hero">
+        <img src="assets/notebook.svg" width="195" height="109" alt="">
+        <h2 id="welcome-title">开始第一次默写</h2>
+        <p id="welcome-copy">先添加词条和释义，或用示例词库试一试。</p>
+        <div class="row" id="start-options">
+          <button id="import-first" class="primary">导入词库</button>
+          <button id="try-sample">载入示例</button>
+        </div>
+        <div id="example" hidden>
+          <div class="paper"><span id="example-term"></span><span class="cursor">（</span></div>
+          <p>左括号紧跟词条，可用半角或全角。</p>
+        </div>
+      </div>
+      <div id="active" class="hero" hidden>
+        <p class="eyebrow">正在默写</p>
+        <h2 id="current-term" dir="auto"></h2>
+        <p>在正文继续作答，可以换行。<br>英文单词之间记得留空格。</p>
+        <div class="row">
+          <button id="hint">提示</button><button class="primary" id="submit">交卷</button>
+        </div>
+        <div class="row minor"><span id="hint-count"></span><button id="cancel" class="link">取消本次</button></div>
+      </div>
+      <div id="report" hidden aria-live="polite">
+        <div class="hero">
+          <p class="eyebrow" id="report-term"></p>
+          <div class="score"><strong id="correct"></strong><span id="total"></span></div>
+          <p id="summary"></p>
+        </div>
+        <h3>正确释义</h3>
+        <p id="solution" dir="auto"></p>
+        <p id="missing-legend" class="minor"><mark>高亮</mark> 表示漏写的内容</p>
+        <button id="again" class="wide">继续练习</button>
+      </div>
+      <h3>正文快捷键</h3>
+      <div class="shortcuts"></div>
+      <button id="clean" class="link cleanup" disabled>
+        <svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg>清理文档中残留的提示
+      </button>
+    </section>
+    <section id="library" role="tabpanel" aria-labelledby="tab-library" hidden>
+      <div id="browse">
+        <div class="row between">
+          <h2>我的词库 <span id="count" class="badge">0</span></h2>
+          <button class="primary compact" id="new-entry">＋ 新增</button>
+        </div>
+        <input id="search" type="search" aria-label="搜索词条或释义" placeholder="搜索词条或释义" autocomplete="off">
+        <div class="row tools">
+          <button id="open-import">批量导入</button><button id="open-export">导出备份</button>
+        </div>
+        <div id="entries"></div>
+        <button id="more" class="wide" hidden>显示更多</button>
+      </div>
+      <form id="edit" hidden>
+        <h2 id="edit-title">新增词条</h2>
+        <label>词条<input id="term" required autocomplete="off" placeholder="如 apple" dir="auto"></label>
+        <label>释义<textarea id="definition" rows="5" required placeholder="输入要默写的内容" dir="auto"></textarea></label>
+        <div class="row"><button type="button" data-back>取消</button><button class="primary">保存</button></div>
+      </form>
+      <div id="remove" hidden>
+        <h2>删除词条</h2><p id="remove-copy"></p>
+        <div class="row"><button data-back>取消</button><button id="delete" class="danger">确认删除</button></div>
+      </div>
+      <div id="import" hidden>
+        <h2>批量导入</h2>
+        <p>选择 UTF-8 CSV 文件或 JSON 备份。</p>
+        <label class="file-button">选择本机文件<input id="file" type="file" accept=".csv,.json,text/csv,application/json"></label>
+        <button class="link" id="sample">使用示例词库</button>
+        <label>或粘贴两列表格<textarea id="paste" rows="5" placeholder="词条 | 释义&#10;每行一条，也支持 Tab 分隔" dir="auto"></textarea></label>
+        <div class="row"><button data-back>返回</button><button class="primary" id="preview-text">预览导入</button></div>
+      </div>
+      <div id="preview" hidden>
+        <h2>导入预览</h2>
+        <p id="preview-stats"></p>
+        <div id="preview-list"></div>
+        <label id="duplicates">遇到重复词条
+          <select id="policy"><option value="overwrite">覆盖</option><option value="skip">跳过</option></select>
+        </label>
+        <label class="check" id="restore-option"><input type="checkbox" id="restore" checked>同时恢复备份中的设置</label>
+        <div class="row"><button id="revise">返回</button><button id="confirm" class="primary">确认导入</button></div>
+      </div>
+      <div id="export" hidden>
+        <h2>导出备份</h2>
+        <p>CSV 可用表格软件打开。JSON 保留词库和设置，适合换电脑或清理缓存前备份。</p>
+        <div class="row"><button id="csv">导出 CSV</button><button class="primary" id="json">导出 JSON</button></div>
+        <div id="copy-backup" hidden>
+          <label>没有下载文件时，可复制下方全部内容，另存为纯文本文件。
+            <textarea id="raw-backup" rows="4" readonly></textarea>
+          </label>
+          <button id="select-all" class="wide">选中全部内容</button>
+        </div>
+        <button class="link" data-back>返回词库</button>
+      </div>
+    </section>
+    <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <h2>练习设置</h2>
+      <div class="group">
+        <label class="setting">标记靠提示写出的词<input type="checkbox" role="switch" id="markHinted"></label>
+        <label class="setting">交卷时整句对照<input type="checkbox" role="switch" id="compareOnSubmit"></label>
+        <label class="setting">标点计入对错<input type="checkbox" role="switch" id="punctuationCounts"></label>
+      </div>
+      <p class="minor">关闭整句对照后，只清理灰字，不评分、不标色。</p>
+      <h3>正文颜色</h3>
+      <div class="group">
+        <label class="setting">提示色<input type="color" id="hintedColor"></label>
+        <label class="setting">错误色<input type="color" id="errorColor"></label>
+        <label class="setting">提示灰字颜色<input type="color" id="hintColor"></label>
+      </div>
+      <h3>正文快捷键</h3><div class="shortcuts"></div>
+      <p class="minor">设置自动保存在本机。</p>
+    </section>
+  </main>
+  <template id="keys">
+    <div><span>提示</span><kbd>Ctrl</kbd><kbd>Option</kbd><kbd>H</kbd></div>
+    <div><span>交卷</span><kbd>Ctrl</kbd><kbd>Option</kbd><kbd>J</kbd></div>
+    <div><span>取消 / 清理</span><kbd>Ctrl</kbd><kbd>Option</kbd><kbd>X</kbd></div>
+  </template>
+</body>
+</html>

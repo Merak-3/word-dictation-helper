@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+.local/
+*.log
+*.zip
+/默写助手-安装与使用指南.html
+*.csv
+!sample.csv
+dictation-backup*.json
+默写助手备份*.json
