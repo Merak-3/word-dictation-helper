@@ -1141,16 +1141,97 @@ test("仅支持 WordApi 1.3 也能标色和一起清理错误色与灰字", asyn
   bridge.stopPolling();
 });
 
-test("兼容无标题的旧版灰字控件，普通灰字不受影响", async () => {
-  const { state, type, bridge } = await setup();
+test("无标题的旧版灰字即使看似未改也只解除控件，保留原色并提醒", async () => {
+  const { state, type, bridge, view } = await setup();
   await type("普通灰字\r春天（");
   state.colors.fill(defaults.hintColor, 0, 4);
   await bridge.command("hint");
   delete state.controls[0].title;
   await bridge.command("clean");
-  assert.equal(state.text, "普通灰字\r春天（");
+  assert.equal(state.text, "普通灰字\r春天（春");
+  assert.equal(state.colors.at(-1), defaults.hintColor);
+  assert.match(view.notice, /有 1 处提示内容被保留，请核对灰字附近的文字.*灰色/);
   assert.deepEqual(state.colors.slice(0, 4), Array(4).fill(defaults.hintColor));
   assert.equal(state.controls.length, 0);
+});
+
+for (const action of ["clean", "cancel", "submit", "hint", "refresh", "new", "hintMode"]) {
+  test("旧版整词提示里输入的正文不被删除，切换面板后仍提示核对 · " + action, async () => {
+    const { state, type, bridge, settings, view, editLegacyHint, change } = await setup();
+    settings.hintMode = "wholeWord";
+    const practice = view.practice;
+    view.practice = function (...args) {
+      this.notice = ""; // 面板切换练习、交卷或取消时会清空此前的消息。
+      practice.apply(this, args);
+    };
+    await type("apple(");
+    await bridge.command("hint");
+    const control = editLegacyHint("保留这段话");
+    const before = state.text;
+    if (action === "refresh") await change();
+    else if (action === "new") await type("\r春天（");
+    else if (action === "hintMode") {
+      settings.hintMode = "firstLetter";
+      await bridge.settingsChanged(action);
+    } else await bridge.command(action);
+    assert.ok(state.text.startsWith(before));
+    assert.ok(!state.controls.includes(control));
+    assert.equal(view.warningShown, true);
+    assert.match(view.notice, /有 1 处提示内容被保留，请核对灰字附近的文字.*灰色/);
+    if (action === "submit") assert.ok(view.results);
+    if (action === "new") assert.equal(view.current.term, "春天");
+    if (action === "hint") assert.equal(view.current.hintCount, 2);
+  });
+}
+
+test("手动提示从读作答到取色期间移动光标、选择文字或改写等长作答都放弃插入", async () => {
+  for (const move of ["paragraph", "select", "edit"]) {
+    for (const batch of [1, 2]) {
+      const { state, type, bridge, view, replace } = await setup({ initial: "保留原文\r" });
+      await type("apple(");
+      await type(beforeKeeps);
+      const before = state.text, count = state.syncCount;
+      state.onSync = () => {
+        if (state.syncCount !== count + batch) return;
+        state.onSync = null;
+        if (move === "paragraph") state.caret = 0;
+        if (move === "select") state.selection = state.caret - 1;
+        if (move === "edit") replace(state.caret - 2, state.caret - 1, "x");
+      };
+      await bridge.command("hint");
+      assert.equal(state.text, move === "edit" ? before.slice(0, -2) + "x " : before);
+      assert.equal(state.caret, move === "paragraph" ? 0 : before.length);
+      assert.equal(state.selection, move === "select" ? before.length - 1 : null);
+      assert.equal(state.selections, 0);
+      assert.equal(state.controls.length, 0);
+      assert.equal(view.current.hintCount, 0);
+      assert.equal(view.notice, "光标已移动，请把光标放回作答末尾后重新按提示键");
+      assert.equal(state.tracked.size, 1);
+    }
+  }
+});
+
+test("逐字母自动接续在读取期间移开光标或选中文字时静默暂停，下一次输入再判断", async () => {
+  for (const select of [true, false]) {
+    const { state, type, bridge, view } = await letterPractice(true);
+    await bridge.command("hint");
+    await type("keeps");
+    const before = state.text + " ";
+    state.onSync = () => {
+      state.onSync = null;
+      if (select) state.selection = state.caret - 1;
+      else state.caret = 0;
+    };
+    await type(" ");
+    assert.equal(state.text, before);
+    assert.equal(hints(state).length, 0);
+    assert.equal(view.notice, undefined);
+    state.caret = before.length;
+    state.selection = null;
+    await type("t");
+    assert.equal(hints(state)[0].text, "h");
+    assert.equal(view.current.hintCount, 1);
+  }
 });
 
 test("只有 WordApi 1.4 时普通原色仍可跨会话恢复", async () => {

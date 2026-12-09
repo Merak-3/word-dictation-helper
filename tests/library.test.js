@@ -89,3 +89,88 @@ test("存储不可用、配额不足和损坏的旧数据不会导致崩溃或�
   broken.save();
   assert.equal(written, false);
 });
+
+function sharedLibrary(entries = []) {
+  let raw = JSON.stringify({ version: 1, entries, settings: {} });
+  const localStorage = {
+    getItem: () => raw,
+    setItem: (_, text) => { raw = text; }
+  };
+  const open = () => openLibrary({ localStorage }, "shared");
+  return { a: open(), b: open(), open, localStorage };
+}
+
+test("两面板只合并各自的词条和设置，旧窗口的保存不会撤销删除", () => {
+  const { a, b, open, localStorage } = sharedLibrary();
+  a.data.entries.push(makeEntry("apple", "fruit"));
+  a.data.settings.hintMode = "wholeWord";
+  assert.equal(a.save(), "");
+  b.data.settings.markHinted = false;
+  assert.equal(b.save(), "");
+  assert.deepEqual(open().data.entries, a.data.entries);
+  assert.equal(b.data.settings.hintMode, "wholeWord");
+  a.data.entries = [];
+  a.save();
+  b.data.entries.push(makeEntry("pear", "another fruit"));
+  b.data.settings.errorColor = "#112233";
+  assert.equal(b.save(), "");
+  assert.deepEqual(open().data.entries, [makeEntry("pear", "another fruit")]);
+  assert.equal(open().data.settings.markHinted, false);
+  assert.equal(JSON.parse(localStorage.getItem()).revision, 4);
+});
+
+test("同名词条并发新增、编辑或导入时保留双方内容及历史，待核对副本不重名", () => {
+  for (const existing of [false, true]) {
+    const { a, b, open } = sharedLibrary(existing ? [makeEntry("Apple", "base")] : []);
+    a.data.entries = [makeEntry("apple", "A"), makeEntry("APPLE（待核对）", "old")];
+    a.save();
+    b.data.entries = [makeEntry("APPLE", "B", { hints: 4 })];
+    assert.match(b.save(), /其他面板.*待核对/);
+    const rows = open().data.entries;
+    assert.deepEqual(rows, [...a.data.entries, makeEntry("APPLE（待核对 2）", "B", { hints: 4 })]);
+    assert.deepEqual(readBackup(JSON.stringify(b.data)).entries, rows);
+    assert.equal(b.save(), "");
+    assert.deepEqual(open().data.entries, rows);
+  }
+});
+
+test("编辑表单打开期间接到刷新，提交旧表单也能发现冲突，不丢失别的词条", () => {
+  const { a, b, open } = sharedLibrary([makeEntry("apple", "base")]);
+  const snapshot = { ...b.data };
+  a.data.entries[0].definition = "new";
+  a.data.entries.push(makeEntry("added", "A"));
+  a.data.settings.compareOnSubmit = false;
+  a.save();
+  assert.equal(b.reload(), "");
+  assert.deepEqual(b.data, a.data);
+  assert.match(b.save(snapshot, { entries: [makeEntry("apple", "draft")] }), /核对/);
+  assert.deepEqual(open().data.entries.map(row => row.definition), ["new", "A", "draft"]);
+  assert.equal(b.data.settings.compareOnSubmit, false);
+});
+
+test("删除与编辑同一词条都要提醒，既不复活原键也不丢失新释义", () => {
+  for (const removeFirst of [true, false]) {
+    const { a, b, open } = sharedLibrary([makeEntry("A", "base")]);
+    a.data.entries = [];
+    b.data.entries[0].definition = "new";
+    const [first, last] = removeFirst ? [a, b] : [b, a];
+    assert.equal(first.save(), "");
+    assert.match(last.save(), /核对/);
+    assert.deepEqual(open().data.entries, [makeEntry(removeFirst ? "A（待核对）" : "A", "new")]);
+  }
+});
+
+test("保存失败后仍能导出未写入的更改，其他面板刷新与本机重试均保留这些内容", () => {
+  const { a, b, open, localStorage } = sharedLibrary();
+  const write = localStorage.setItem;
+  localStorage.setItem = () => { throw Error("full"); };
+  a.data.entries.push(makeEntry("A", "draft"));
+  assert.match(a.save(), /本机保存失败/);
+  localStorage.setItem = write;
+  b.data.entries.push(makeEntry("B", "other"));
+  b.save();
+  assert.match(a.reload(), /本机保存失败/);
+  assert.deepEqual(a.data.entries.map(row => row.term), ["B", "A"]);
+  assert.equal(a.save(), "");
+  assert.deepEqual(open().data, a.data);
+});

@@ -44,18 +44,30 @@ const clearHints = wordStep("清除灰字", async (context, session, entries) =>
   const count = controls.items.length;
   let kept = 0;
   for (const control of controls.items) {
-    // 旧版控件没有标题。新版若被手工改写，只解除控件，保留其中可能是正文的内容。
-    const edited = !!control.title && control.title !== hintStamp(control.text);
-    control.delete(edited);
-    if (edited) kept++;
+    // 只允许删除校验通过的提示。无标题的旧版控件内也可能有用户的正文。
+    const keep = control.title !== hintStamp(control.text);
+    control.delete(keep);
+    if (keep) kept++;
   }
   if (count || answer?.repaired) await context.sync();
   return { deleted: count - kept, kept };
 });
 
-const insertHint = wordStep("插入提示", async (context, session, answer, text, color) => {
-  // 写入批次使用实时插入点，不能复用上一个读取批次里的旧光标。
-  const caret = context.document.getSelection().getRange("Start");
+// 和读取作答处于同一个 Word.run。重新读取实际选区，并核对从会话锚点到光标的全文。
+function checkInsertion(context, session, answer) {
+  const selection = context.document.getSelection();
+  selection.load("isEmpty");
+  const point = selection.getRange("Start");
+  const position = answer.caret.compareLocationWith(point);
+  const span = session.anchor.getRange("Start").expandToOrNullObject(point);
+  span.load("text");
+  return () => selection.isEmpty && position.value === "Equal" && !span.isNullObject &&
+    span.text === session.bracket + answer.text;
+}
+
+async function writeHint(context, session, answer, text, color) {
+  // 只写入读取作答时解析过的折叠范围，写入队列不再查询实时选区。
+  const { caret } = answer;
   // 先写入文字再包裹，避免空控件的默认占位符进入作答。
   const range = caret.insertText(text, "Start");
   const control = range.insertContentControl();
@@ -80,7 +92,7 @@ const insertHint = wordStep("插入提示", async (context, session, answer, tex
     }
   }
   return control.id;
-});
+}
 
 function fontColor(font, desktopColors) {
   const format = desktopColors ? font.textColor : null;
@@ -176,7 +188,7 @@ async function readBasicColors(context, session, answer, sample, repair) {
   return candidates.filter(item => item.parent.isNullObject).map(item => item.hit);
 }
 
-async function readColors(context, session, answer, { sample, repairFor, control }) {
+async function readColors(context, session, answer, { sample, repairFor, control, verifyInsertion }) {
   const { features, hintColors: colors } = session;
   const repair = repairFor && colors?.body && isCurrentAnswer(answer.text, repairFor);
   const checkPosition = () => control?.getRange("Before").compareLocationWith(answer.caret);
@@ -184,6 +196,8 @@ async function readColors(context, session, answer, { sample, repairFor, control
   for (const [feature, read] of [["charColors", readCharColors], ["basicColors", readBasicColors]]) {
     if (!features[feature] || (!sample && !repair)) continue;
     const position = checkPosition();
+    // 正常跟随取色只有一次同步，顺便核对新提示的位置。降级或重试时丢弃旧批次的结果。
+    const check = verifyInsertion && feature === "charColors" && checkInsertion(context, session, answer);
     let targets;
     try {
       targets = await read(context, session, answer, sample, repair);
@@ -193,6 +207,7 @@ async function readColors(context, session, answer, { sample, repairFor, control
       continue;
     }
     answer.atHint = !position || position.value === "Equal";
+    answer.checkInsertion = check;
     for (const target of targets) setOriginal(target.font, colors.body);
     answer.repaired = targets.length > 0;
     return;
@@ -326,7 +341,6 @@ async function cleanForSharing(context, features, hints) {
   revisions?.load("type");
   const remaining = await readMarks(context);
   const warnings = [];
-  if (hints.kept) warnings.push("有 " + hints.kept + " 处提示被手动编辑，已保留其中的文字，请核对。");
   if (stats.unsupported) warnings.push("部分自动色或主题色需用新版桌面 Word 还原。");
   if (stats.invalid) warnings.push("部分标记缺少有效的原色记录，已保留，请手动检查。");
   if (remaining.length > stats.unsupported + stats.invalid || controls.items.length) {
@@ -339,10 +353,10 @@ async function cleanForSharing(context, features, hints) {
   if (hints.deleted) counts.push(hints.deleted + " 处提示字");
   if (stats.removed) counts.push(stats.removed + " 处标记");
   let text = counts.length ? "已清除 " + counts.join("、") + "。" : "";
-  if (!text && !warnings.length) text = "没有需要清理的内容。旧版标色请手动检查。";
+  if (!text && !warnings.length && !hints.kept) text = "没有需要清理的内容。旧版标色请手动检查。";
   if (stats.edited.size) text += "已保留手动改动的颜色。";
   if (warnings.length) text += warnings.join("");
-  else if (counts.length) text += "请保存文档后再发送。";
+  else if (counts.length && !hints.kept) text += "请保存文档后再发送。";
   return { text, warning: warnings.length > 0 };
 }
 
@@ -486,12 +500,24 @@ export function createWordBridge(view, host = globalThis) {
   let Word;
   let session = null, ready = false, events = false, lastStart = null;
   let queue = Promise.resolve(), polling = false, timer, editRevision = 0;
+  let kept = 0;
   const snapshots = new Map();
   const features = {};
   const supports = (name, version) => {
     try { return !!Office.context.requirements.isSetSupported(name, version); }
     catch { return false; }
   };
+
+  // 切换练习页会清空面板消息。在本次串行操作的结果之后显示保留提醒。
+  function message(text, warning = false) {
+    if (kept) {
+      text += "有 " + kept + " 处提示内容被保留，请核对灰字附近的文字。" +
+        "插件会保留手动编辑的内容和无法核验的旧版提示，文字可能仍为灰色。";
+      warning = true;
+      kept = 0;
+    }
+    view.message(text, warning);
+  }
 
   // 事件、快捷键和面板按钮共用一个串行队列，防止快速连按时叠放多个灰字。
   function enqueue(task, action) {
@@ -503,10 +529,10 @@ export function createWordBridge(view, host = globalThis) {
     }).catch(error => {
       const steps = { hint: "插入提示", submit: "交卷标色", cancel: "清除灰字", clean: "清除标记" };
       const details = reportError(error, steps[action] ?? "更新跟随");
-      view.message(action === "clean"
+      message(action === "clean"
         ? "清理未完成" + details + "。请检查文档是否只读、控件是否锁定，然后重试一键清理。"
         : "操作未完成" + details + "。请把光标放在可编辑正文的作答末尾再试，必要时点击「一键清理」。", true);
-    });
+    }).finally(() => { if (kept) message(""); });
     return queue;
   }
 
@@ -516,9 +542,21 @@ export function createWordBridge(view, host = globalThis) {
     return context.sync();
   }
 
-  function clearSessionHints(context) {
-    return clearHints(context, session, session?.hintColors && view.entries());
+  async function clearSessionHints(context, repair = true) {
+    const hints = await clearHints(context, repair && session, repair && session?.hintColors && view.entries());
+    kept += hints.kept;
+    if (hints.kept && session) session.hintColors = null;
+    return hints;
   }
+
+  const insertHint = wordStep("插入提示", async (context, answer, hint, settings, revision) => {
+    const current = session;
+    const check = answer.checkInsertion || checkInsertion(context, current, answer);
+    if (!answer.checkInsertion) await context.sync();
+    if (current !== session || revision !== editRevision || !check() ||
+        !isCurrentAnswer(answer.text, view.entries()) || settings.hintMode !== view.settings().hintMode) return null;
+    return writeHint(context, current, answer, hint.text, settings.hintColor);
+  });
 
   const begin = wordStep("查找开头", async (context, prefix, entry, index = prefix.text.length - 1) => {
     const bracket = prefix.text[index];
@@ -550,7 +588,7 @@ export function createWordBridge(view, host = globalThis) {
     const control = controls?.items.find(item => item.id === visible.controlId);
     const settings = view.settings();
     if (answer) await readColors(context, session, answer, {
-      control, sample: !control && settings.hintColor, repairFor: view.entries()
+      control, sample: !control && settings.hintColor, repairFor: view.entries(), verifyInsertion: !control
     });
     if (visible && !control) {
       // 用户已经删除了灰字，不能在别处重新插入。
@@ -572,7 +610,10 @@ export function createWordBridge(view, host = globalThis) {
     if (!next?.text) {
       control?.delete(edited); // 灰字被改写时只解除控件，不删除里面的正文。
       if (control || answer?.repaired) await context.sync();
-      if (edited) view.message("已保留手动编辑过的提示内容，请核对。", true);
+      if (edited) {
+        kept++;
+        session.hintColors = null;
+      }
       session.visibleHint = null;
       session.following = next || null;
       return;
@@ -592,7 +633,12 @@ export function createWordBridge(view, host = globalThis) {
       if (replace) session.hintColors.gray = rgb(settings.hintColor);
     } else {
       // 上一词已结束或快速输入时暂停过显示，现在从最新的插入点继续。
-      controlId = await insertHint(context, session, answer, next.text, settings.hintColor);
+      controlId = await insertHint(context, answer, next, settings, revision);
+      if (controlId === null) {
+        session.following = { index: next.index, actualIndex: next.actualIndex, pausedAt: answer.text };
+        if (answer.repaired) await context.sync();
+        return;
+      }
     }
     recordHint(session, { ...next, controlId }, true);
   }
@@ -603,7 +649,7 @@ export function createWordBridge(view, host = globalThis) {
     if (!answer) return;
     const settings = view.settings();
     if (!session.following && hintPassed(session, answer.text, settings.punctuationCounts)) {
-      await clearHints(context);
+      await clearSessionHints(context, false);
       session.visibleHint = null;
       // 清理后重新读取。即使光标曾被移到灰字后，提示文字也不会参与标色。
       const clean = await readAnswer(context, session);
@@ -668,11 +714,10 @@ export function createWordBridge(view, host = globalThis) {
       view.practice(null);
       if (action === "clean") {
         const { text, warning } = await cleanForSharing(context, currentFeatures, hints);
-        view.message(text, warning);
+        message(text, warning);
         return;
       }
-      const summary = "已取消默写，作答文字保留。";
-      view.message(summary + (hints.kept ? "已保留手动编辑过的提示内容，请核对。" : ""), !!hints.kept);
+      message("已取消默写，作答文字保留。");
       return;
     }
     const settings = view.settings();
@@ -682,51 +727,46 @@ export function createWordBridge(view, host = globalThis) {
       session.following = null;
       if (action === "submit") session.visibleHint = null;
     }
-    let revision = editRevision;
+    const revision = editRevision;
     const readCurrent = () => readAnswer(context, session, { sample: action === "hint" && settings.hintColor });
     let answer = session && await readCurrent();
     if (!answer || !isCurrentAnswer(answer.text, view.entries())) {
       if (session) session.visibleHint = null;
       const match = await readTrigger(context, view.entries());
       if (match?.selected) {
-        view.message("请取消选区，把光标放在作答末尾。");
+        message("请取消选区，把光标放在作答末尾。");
         return;
       }
       if (!match || !await begin(context, match.range, match.entry, match.index)) {
-        view.message("没找到默写的开头，请在词条后重新输入左括号");
+        message("没找到默写的开头，请在词条后重新输入左括号");
         return;
       }
       answer = await readCurrent();
-    }
-    if (action === "hint" && revision !== editRevision) {
-      revision = editRevision;
-      answer = await readCurrent();
-      if (revision !== editRevision) {
-        session.visibleHint = null;
-        view.message("正在输入，请稍停一下再按提示键。");
-        return;
-      }
     }
     if (!answer) {
       session.visibleHint = null;
-      view.message("请取消选区，把光标放在触发括号之后的作答末尾。", true);
+      message("请取消选区，把光标放在触发括号之后的作答末尾。", true);
       return;
     }
     if (action === "submit" && !settings.compareOnSubmit) {
       if (session.painted.size) await refresh(context, true);
       await finish(context);
       view.practice(null);
-      view.message("默写已结束，未进行整句对照。");
+      message("默写已结束，未进行整句对照。");
       return;
     }
     if (action === "hint") {
       const hint = nextHint(session, answer.text, settings);
       session.visibleHint = null;
       if (!hint || hint.mismatch) {
-        view.message(hint ? "当前词与释义不符" : "已到释义结尾");
+        message(hint ? "当前词与释义不符" : "已到释义结尾");
         return;
       }
-      const controlId = await insertHint(context, session, answer, hint.text, settings.hintColor);
+      const controlId = await insertHint(context, answer, hint, settings, revision);
+      if (controlId === null) {
+        message("光标已移动，请把光标放回作答末尾后重新按提示键", true);
+        return;
+      }
       recordHint(session, { ...hint, controlId });
       view.practice({ term: session.term, hintCount: session.hintCount });
     } else if (action === "submit") {
@@ -735,7 +775,7 @@ export function createWordBridge(view, host = globalThis) {
       const { definition, term, hintCount } = session;
       await finish(context);
       view.practice(null, { term, definition, hintCount, result });
-      if (!complete) view.message("部分文字无法准确定位或保留原色，已跳过这些标色。请查看对照结果。", true);
+      if (!complete) message("部分文字无法准确定位或保留原色，已跳过这些标色。请查看对照结果。", true);
     }
   }
 

@@ -1,6 +1,6 @@
 import { termKey } from "./practice.js?v=6";
-import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=6";
-import { createWordBridge } from "./word.js?v=9";
+import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=10";
+import { createWordBridge } from "./word.js?v=10";
 import { shortcutLabels, shortcutNames } from "./shortcuts.js";
 import { download } from "./download.js";
 
@@ -20,8 +20,33 @@ function message(text, error = false) {
   note("message", text);
   if (text && window.scrollY > 0) window.scrollTo(0, 0);
 }
-function save() {
-  note("save-warning", library.save());
+function updateLibrary(update) {
+  const previous = data.settings;
+  const warning = update();
+  note("save-warning", warning);
+  showSettings();
+  for (const key of Object.keys(previous)) {
+    if (previous[key] !== data.settings[key]) word.settingsChanged(key);
+  }
+  if (!practicing) {
+    welcome();
+    if (!$("library").hidden && !$("browse").hidden) renderEntries();
+  }
+  return !warning;
+}
+async function save(snapshot, changes) {
+  // 可用时把多个面板的「重读、合并、写回」放进同一个跨窗口锁。
+  let started = false;
+  const write = () => {
+    started = true;
+    return updateLibrary(() => library.save(snapshot, changes));
+  };
+  try {
+    if (navigator.locks?.request) return await navigator.locks.request(storageKey, write);
+  } catch (error) {
+    if (started) throw error; // WebView 拒绝加锁时可直接保存，已执行过的写入不能重放。
+  }
+  return write();
 }
 function element(tag, text, style) {
   const node = document.createElement(tag);
@@ -261,7 +286,7 @@ function renderEntries() {
     const remove = element("button", "删除", "link remove");
     edit.onclick = () => editEntry(row);
     remove.onclick = () => {
-      editing = row;
+      editing = { row, snapshot: { ...data } };
       $("remove-copy").textContent = "确定从本机词库删除「" + row.term + "」吗？";
       showLibrary("remove");
     };
@@ -274,7 +299,7 @@ function renderEntries() {
 $("search").oninput = () => { limit = 50; renderEntries(); };
 $("more").onclick = () => { limit += 50; renderEntries(); };
 function editEntry(row) {
-  editing = row;
+  editing = { row, snapshot: { ...data } };
   $("edit-title").textContent = row ? "编辑词条" : "新增词条";
   $("term").value = row?.term ?? "";
   $("definition").value = row?.definition ?? "";
@@ -282,31 +307,34 @@ function editEntry(row) {
   $("term").focus();
 }
 $("new-entry").onclick = () => editEntry(null);
-$("edit").onsubmit = event => {
+$("edit").onsubmit = async event => {
   event.preventDefault();
-  if (practicing) return;
+  if (practicing || !editing) return;
   try {
-    const row = makeEntry($("term").value, $("definition").value, editing?.history);
-    if (data.entries.some(item => item !== editing && termKey(item.term) === termKey(row.term))) {
+    const { row: original, snapshot } = editing;
+    const row = makeEntry($("term").value, $("definition").value, original?.history);
+    if (snapshot.entries.some(item => item !== original && termKey(item.term) === termKey(row.term))) {
       throw new Error("词条已存在，请编辑原词条。大小写不区分。");
     }
-    if (editing) data.entries[data.entries.indexOf(editing)] = row;
-    else data.entries.unshift(row);
-    save();
+    const entries = original ? snapshot.entries.map(item => item === original ? row : item) : [row, ...snapshot.entries];
+    const ok = await save(snapshot, { entries });
+    if (snapshot !== editing?.snapshot) return;
     returnToList();
-    message("已保存词条。");
+    if (ok) message("已保存词条。");
   } catch (error) { message(error.message, true); }
 };
-$("delete").onclick = () => {
-  data.entries = data.entries.filter(row => row !== editing);
-  save();
+$("delete").onclick = async () => {
+  if (practicing || !editing) return;
+  const { row, snapshot } = editing;
+  const ok = await save(snapshot, { entries: snapshot.entries.filter(item => item !== row) });
+  if (snapshot !== editing?.snapshot) return;
   returnToList();
-  message("已删除词条。");
+  if (ok) message("已删除词条。");
 };
 
 function preview(rows, settings = null) {
   if (practicing) return;
-  pending = { rows, settings };
+  pending = { rows, settings, snapshot: { ...data } };
   const info = previewImport(data.entries, rows);
   $("preview-stats").textContent = "共 " + rows.length + " 条，其中 " + info.duplicates +
     " 条与已有词条重复。" + (info.repeats ? "本次导入另有 " + info.repeats + " 条重名，覆盖保留最后一条，跳过保留第一条。" : "");
@@ -353,16 +381,15 @@ $("preview-text").onclick = () => {
   try { preview(parseEntries($("paste").value)); }
   catch (error) { message(error.message, true); }
 };
-$("confirm").onclick = () => {
+$("confirm").onclick = async () => {
   if (practicing || !pending) return;
-  data.entries = mergeEntries(data.entries, pending.rows, $("policy").value === "overwrite", !!pending.settings);
-  if (pending.settings && $("restore").checked) {
-    data.settings = pending.settings;
-    showSettings();
-  }
-  save();
+  const { snapshot, rows, settings } = pending;
+  const changes = { entries: mergeEntries(snapshot.entries, rows, $("policy").value === "overwrite", !!settings) };
+  if (settings && $("restore").checked) changes.settings = settings;
+  const ok = await save(snapshot, changes);
+  if (snapshot !== pending?.snapshot) return;
   returnToList();
-  message("导入完成，共 " + data.entries.length + " 条。回到「练习」即可开始。");
+  if (ok) message("导入完成，共 " + data.entries.length + " 条。回到「练习」即可开始。");
 };
 $("open-export").onclick = () => showLibrary("export");
 function exportFile(json) {
@@ -388,15 +415,13 @@ function showSettings() {
     const prop = field.type === "checkbox" ? "checked" : "value";
     if (field.type === "radio") field.checked = data.settings[key] === field.value;
     else field[prop] = data.settings[key];
-    field.onchange = () => {
-      data.settings[key] = field[prop];
-      if (key === "hintMode") updateAutoHint();
-      save();
-      word.settingsChanged(key);
-    };
+    field.onchange = () => save({ ...data }, { settings: { ...data.settings, [key]: field[prop] } });
   }
   updateAutoHint();
 }
+window.addEventListener("storage", event => {
+  if (event.key === storageKey || event.key === null) updateLibrary(library.reload);
+});
 note("save-warning", library.warning);
 showSettings();
 welcome();

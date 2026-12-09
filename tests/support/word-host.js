@@ -49,9 +49,13 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
   }
   class Range {
     constructor(start, end = start) { this.start = start; this.end = end; }
-    get text() { return state.text.slice(this.start, this.end); }
+    get text() { return this.loadedText ?? state.text.slice(this.start, this.end); }
     get isEmpty() { return this.start === this.end; }
-    load() { return this; }
+    load(fields) {
+      // onSync 可以在返回结果前模拟另一次编辑。已读取的文字是该批次的快照。
+      if (fields?.split(",").includes("text")) this.loadedText = state.text.slice(this.start, this.end);
+      return this;
+    }
     track() { state.tracked.add(this); return this; }
     untrack() { state.tracked.delete(this); }
     getRange(location) {
@@ -240,5 +244,13 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
     const id = Object.keys(state.bindings).find(id => state.bindings[id] === combo);
     return state.commands[id]?.();
   }
-  return { host, state, type, change, replace, press };
+  // 旧版提示没有校验标题。模拟用户在其内部打字，段落事件尚未到达。
+  function editLegacyHint(text) {
+    const control = state.controls.find(item => item.tag === "dictation-hint");
+    delete control.title;
+    replace(control.start + 1, control.start + 1, text);
+    state.caret = control.end;
+    return control;
+  }
+  return { host, state, type, change, replace, press, editLegacyHint };
 }

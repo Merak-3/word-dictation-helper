@@ -36,7 +36,7 @@ function readSettings(raw) {
   return settings;
 }
 
-export function readBackup(text) {
+function readData(text) {
   let data;
   try { data = JSON.parse(text.replace(/^\uFEFF/, "")); }
   catch { throw new Error("文件无法读取，请选择由默写助手导出的 JSON 备份。"); }
@@ -44,8 +44,14 @@ export function readBackup(text) {
       !data.settings || typeof data.settings !== "object" || Array.isArray(data.settings)) {
     throw new Error("备份格式不匹配，请检查文件和版本。");
   }
-  return { version: 1, settings: readSettings(data.settings),
+  return { version: 1, revision: Number.isSafeInteger(data.revision) ? data.revision : 0,
+    settings: readSettings(data.settings),
     entries: data.entries.map(row => makeEntry(row?.term, row?.definition, row?.history)) };
+}
+
+export function readBackup(text) {
+  const { version, settings, entries } = readData(text);
+  return { version, settings, entries };
 }
 
 // Read a whole file, since a quoted CSV / Excel cell can contain real line breaks.
@@ -124,25 +130,101 @@ export function mergeEntries(existing, incoming, overwrite, restoreHistory = fal
   return [...unique.values()];
 }
 
-// Accessing window.localStorage itself can throw in a restricted Word WebView.
+const byTerm = rows => new Map(rows.map(row => [termKey(row.term), row]));
+const sameEntry = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+// 以打开表单或上次读取时的内容为基准。没改过的键完全服从最新值，包括删除。
+function mergeChanges(base, draft, latest) {
+  const settings = { ...latest.settings };
+  for (const key of Object.keys(defaults)) {
+    if (base.settings[key] !== draft.settings[key]) settings[key] = draft.settings[key];
+  }
+  // 没有外部改动时沿用本窗口的排列（例如新增置顶）。
+  if (base.entries === latest.entries || (base.revision === latest.revision &&
+      base.entries.length === latest.entries.length &&
+      base.entries.every((row, i) => sameEntry(row, latest.entries[i])))) {
+    return { entries: draft.entries, settings, warning: "" };
+  }
+  const before = byTerm(base.entries), local = byTerm(draft.entries), result = byTerm(latest.entries);
+  let copies = 0, skipped = 0;
+  for (const key of new Set([...before.keys(), ...local.keys()])) {
+    const old = before.get(key), row = local.get(key), current = result.get(key);
+    if (sameEntry(row, old) || sameEntry(row, current)) continue;
+    if (sameEntry(old, current)) {
+      if (row) result.set(key, row);
+      else result.delete(key);
+    } else if (!row) {
+      skipped++; // 不能按旧的删除确认框删除他人刚修改的版本。
+    } else {
+      // 对方删除时不复活原键。副本也要能搜索、导出和再次导入。
+      let n = 1, term;
+      do {
+        term = row.term + "（待核对" + (n === 1 ? "" : " " + n) + "）";
+        n++;
+      } while (result.has(termKey(term)) || local.has(termKey(term)));
+      result.set(termKey(term), { ...row, term });
+      copies++;
+    }
+  }
+  const warning = (copies ? "其他面板也改动了相同词条，已保留对方的更改，并将本次内容另存为 " +
+    copies + " 条「待核对」副本，请在词库中核对。" : "") +
+    (skipped ? "其他面板已更新 " + skipped + " 条词条，已跳过删除，请核对。" : "");
+  return { entries: [...result.values()], settings, warning };
+}
+
+const readWarning = "未能读取本机词库。为保护原数据，本次更改只在当前窗口有效，请及时导出备份。";
+const saveWarning = "本机保存失败，可能是存储空间不足。本次更改只在当前窗口有效，请立即导出 JSON 备份。";
+
 export function openLibrary(host, key) {
-  let data = { version: 1, entries: [], settings: { ...defaults } };
-  let unavailable = false;
-  try {
+  const empty = () => ({ version: 1, revision: 0, entries: [], settings: { ...defaults } });
+  function read() {
     const raw = host.localStorage.getItem(key);
-    if (raw !== null) data = readBackup(raw);
-  } catch { unavailable = true; }
+    return raw === null ? empty() : readData(raw);
+  }
+  let base, warning = "";
+  try { base = read(); }
+  catch { base = empty(); warning = readWarning; }
+  const unavailable = !!warning;
+  // 面板保留 data 引用。单独保存基准，避免直接编辑释义或练习记录时改变它。
+  const data = { version: 1 };
+  function display({ entries, settings }) {
+    data.entries = entries.map(row => ({ ...row, history: { ...row.history } }));
+    data.settings = { ...settings };
+  }
+  display(base);
+
+  function sync(write) {
+    if (unavailable) return warning;
+    try {
+      const latest = read();
+      const merged = mergeChanges(base, data, latest);
+      const { entries, settings } = merged;
+      if (write) {
+        const next = { version: 1, revision: latest.revision + 1, entries, settings };
+        host.localStorage.setItem(key, JSON.stringify(next));
+        base = next;
+        warning = "";
+      } else base = latest;
+      display(merged);
+      return warning + merged.warning;
+    } catch {
+      warning = saveWarning;
+      return warning;
+    }
+  }
+
   return {
-    data,
-    warning: unavailable ? "未能读取本机词库。为保护原数据，本次更改只在当前窗口有效，请及时导出备份。" : "",
-    save() {
-      if (unavailable) return this.warning;
-      try {
-        host.localStorage.setItem(key, JSON.stringify(data));
-        return "";
-      } catch {
-        return "本机保存失败，可能是存储空间不足。本次更改只在当前窗口有效，请立即导出 JSON 备份。";
+    data, warning,
+    reload: () => sync(false),
+    save(snapshot, changes) {
+      // storage 事件可能在编辑、确认删除或预览导入过程中刷新了 data。
+      let conflict = "";
+      if (snapshot) {
+        const merged = mergeChanges(snapshot, { ...snapshot, ...changes }, data);
+        display(merged);
+        conflict = merged.warning;
       }
+      return conflict + sync(true);
     }
   };
 }
