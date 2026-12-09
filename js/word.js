@@ -10,10 +10,13 @@ const literal = { matchWildcards: false, matchCase: true, matchWholeWord: false,
   ignorePunct: false, ignoreSpace: false };
 
 // 只删除本插件的灰字，绝不按颜色、当前选区或正文中的相同单词删除。
-async function clearHints(context) {
+async function clearHints(context, session, entries) {
   const controls = context.document.contentControls.getByTag(tag);
   controls.load("id,title,text");
-  await context.sync();
+  // 最后一次键入可能还没有触发段落事件。和读取控件共用一次同步。
+  let answer;
+  if (session?.hintColors) answer = await readAnswer(context, session, { repairFor: entries });
+  else await context.sync();
   const count = controls.items.length;
   let kept = 0;
   for (const control of controls.items) {
@@ -22,11 +25,11 @@ async function clearHints(context) {
     control.delete(edited);
     if (edited) kept++;
   }
-  if (count) await context.sync();
+  if (count || answer?.repaired) await context.sync();
   return { deleted: count - kept, kept };
 }
 
-async function insertHint(context, text, color) {
+async function insertHint(context, session, answer, text, color) {
   // 写入批次使用实时插入点，不能复用上一个读取批次里的旧光标。
   const caret = context.document.getSelection().getRange("Start");
   // 先写入文字再包裹，避免空控件的默认占位符进入作答。
@@ -40,24 +43,55 @@ async function insertHint(context, text, color) {
   // Before 在控件的开始标记外。Start 在标记内，会导致用户的输入也被删除。
   control.getRange("Before").select("Start");
   await context.sync();
+  session.hintColors = { gray: rgb(color), body: answer.bodyColor };
   return control.id;
 }
 
-async function readAnswer(context, session, hintControl = null) {
+function fontColor(font, desktopColors) {
+  const format = desktopColors ? font.textColor : null;
+  return originalColor(font.color, desktopColors ? font.colorIndex : null,
+    format?.objectThemeColor, format?.tintAndShade);
+}
+
+async function readAnswer(context, session, { control, sample, repairFor } = {}) {
   const selection = context.document.getSelection();
   selection.load("isEmpty");
   const caret = selection.getRange("Start");
   // 以左括号的起点为锚。即使 Word 扩展了跟踪范围的终点，也不会吞掉首个答案字符。
   const start = session.anchor.getRange("Start");
   const relation = start.compareLocationWith(caret);
-  const atHint = hintControl?.getRange("Before").compareLocationWith(caret);
+  const atHint = control?.getRange("Before").compareLocationWith(caret);
   const span = start.expandToOrNullObject(caret);
   span.load("text");
+  // 逐字读取仅限括号到光标。跟随时只需 RGB，新插入提示前才读取自动色和主题色。
+  const { desktopColors } = session.features;
+  let chars;
+  if (sample || (repairFor && session.hintColors)) {
+    chars = span.search("?", { matchWildcards: true });
+    chars.load({ font: sample && desktopColors
+      ? { color: true, colorIndex: true, textColor: { objectThemeColor: true, tintAndShade: true } }
+      : { color: true }, parentContentControlOrNullObject: { id: true } });
+  }
   await context.sync();
-  if (!selection.isEmpty || (atHint && atHint.value !== "Equal") ||
-      !["Before", "AdjacentBefore"].includes(relation.value) ||
+  if (!selection.isEmpty || !["Before", "AdjacentBefore"].includes(relation.value) ||
       span.isNullObject || !span.text.startsWith(session.bracket)) return null;
-  return { span, text: span.text.slice(1) };
+  const answer = { span, text: span.text.slice(1), atHint: !atHint || atHint.value === "Equal" };
+  if (sample && chars.items.length) {
+    const left = chars.items.at(-1).font, bracket = chars.items[0].font;
+    // 正文和括号本来都与灰字同色时，不要反复写回相同颜色、触发段落事件。
+    const source = rgb(left.color) === rgb(sample) ? bracket : left;
+    if (rgb(source.color) !== rgb(sample)) answer.bodyColor = fontColor(source, desktopColors);
+  }
+  const colors = session.hintColors;
+  if (repairFor && colors?.body && isCurrentAnswer(answer.text, repairFor)) {
+    // 第一个命中是锚定的左括号。跳过所有控件，保护灰字本身和已有标色。
+    for (const char of chars.items.slice(1)) {
+      if (rgb(char.font.color) !== colors.gray || !char.parentContentControlOrNullObject.isNullObject) continue;
+      setOriginal(char.font, colors.body);
+      answer.repaired = true;
+    }
+  }
+  return answer;
 }
 
 async function readTrigger(context, entries, limit = scanLimit) {
@@ -267,9 +301,8 @@ async function paint(context, session, answer, settings, result) {
       changes.delete(token.start); // 本来就是这个颜色，不写入插件标记。
       continue;
     }
-    const format = desktopColors ? hit.font.textColor : null;
-    const original = originalColor(hit.font.color,
-      desktopColors ? hit.font.colorIndex : null, format?.objectThemeColor, format?.tintAndShade);
+    const original = session.hintColors && rgb(hit.font.color) === session.hintColors.gray
+      ? session.hintColors.body : fontColor(hit.font, desktopColors);
     if (!original) continue; // 无法取得单一原色时不覆盖原有的多色格式。
     const control = hit.insertContentControl();
     control.tag = markTag(index);
@@ -324,6 +357,10 @@ export function createWordBridge(view, host = globalThis) {
     return context.sync();
   }
 
+  function clearSessionHints(context) {
+    return clearHints(context, session, session?.hintColors && view.entries());
+  }
+
   async function begin(context, prefix, entry, index = prefix.text.length - 1) {
     const bracket = prefix.text[index];
     // 同段可能有多个同形括号。按匹配位置之前的出现次数选取，避免跟踪到答案内的括号。
@@ -336,7 +373,7 @@ export function createWordBridge(view, host = globalThis) {
     const anchor = found.getRange("Start").track();
     await context.sync();
     try {
-      if (session?.visibleHint) await clearHints(context);
+      if (session?.visibleHint) await clearSessionHints(context);
       await finish(context);
     } catch (error) {
       anchor.untrack();
@@ -351,28 +388,32 @@ export function createWordBridge(view, host = globalThis) {
   async function refreshLetters(context, controls, revision) {
     const visible = session.visibleHint;
     const control = controls?.items.find(item => item.id === visible.controlId);
+    control?.load("text,title");
+    const settings = view.settings();
+    const answer = await readAnswer(context, session, {
+      control, sample: !control && settings.hintColor, repairFor: view.entries()
+    });
     if (visible && !control) {
       // 用户已经删除了灰字，不能在别处重新插入。
+      if (answer?.repaired) await context.sync();
       session.visibleHint = session.following = null;
       return;
     }
-    control?.load("text,title");
-    const answer = await readAnswer(context, session, control);
-    const settings = view.settings();
     const edited = control && (control.text !== visible.text || control.title !== hintStamp(control.text));
     // 读取期间又有输入时，先撤掉落后的灰字。等最新事件确认仍在原处续写后
     // 再提示，不能把上一个批次算出的字母写到新位置。
     const behind = revision !== editRevision;
-    if (behind && !control) return;
-    const next = !edited && answer && (behind
+    if (behind && !control) {
+      if (answer?.repaired) await context.sync();
+      return;
+    }
+    const next = !edited && answer?.atHint && (behind
       ? { index: visible.index, actualIndex: visible.actualIndex, pausedAt: answer.text }
       : followHint(session, answer.text, settings));
     if (!next?.text) {
-      if (control) {
-        control.delete(edited); // 灰字被改写时只解除控件，不删除里面的正文。
-        await context.sync();
-        if (edited) view.message("已保留手动编辑过的提示内容，请核对。", true);
-      }
+      control?.delete(edited); // 灰字被改写时只解除控件，不删除里面的正文。
+      if (control || answer?.repaired) await context.sync();
+      if (edited) view.message("已保留手动编辑过的提示内容，请核对。", true);
       session.visibleHint = null;
       session.following = next || null;
       return;
@@ -382,22 +423,24 @@ export function createWordBridge(view, host = globalThis) {
     if (control) {
       // 在原控件内替换，不重新定位光标。连续两个相同字母无需写回，
       // 插件自己引发的段落变化也不会触发循环更新。
-      if (control.text !== next.text) {
+      const replace = control.text !== next.text;
+      if (replace) {
         control.insertText(next.text, "Replace");
         control.title = hintStamp(next.text);
         control.font.color = settings.hintColor;
-        await context.sync();
       }
+      if (replace || answer.repaired) await context.sync();
+      if (replace) session.hintColors.gray = rgb(settings.hintColor);
     } else {
       // 上一词已结束或快速输入时暂停过显示，现在从最新的插入点继续。
-      controlId = await insertHint(context, next.text, settings.hintColor);
+      controlId = await insertHint(context, session, answer, next.text, settings.hintColor);
     }
     recordHint(session, { ...next, controlId }, true);
   }
 
   async function refresh(context, force = false) {
     if (!session || (!force && (!session.hinted.size || view.settings().hintMode === "letterByLetter"))) return;
-    const answer = await readAnswer(context, session);
+    const answer = await readAnswer(context, session, { repairFor: view.entries() });
     if (!answer) return;
     const settings = view.settings();
     if (!session.following && hintPassed(session, answer.text, settings.punctuationCounts)) {
@@ -406,8 +449,9 @@ export function createWordBridge(view, host = globalThis) {
       // 清理后重新读取。即使光标曾被移到灰字后，提示文字也不会参与标色。
       const clean = await readAnswer(context, session);
       if (clean) await paint(context, session, clean, settings);
-    } else if (!session.visibleHint || force) {
-      await paint(context, session, answer, settings);
+    } else {
+      if (answer.repaired) await context.sync();
+      if (!session.visibleHint || force) await paint(context, session, answer, settings);
     }
   }
 
@@ -454,7 +498,7 @@ export function createWordBridge(view, host = globalThis) {
 
   async function execute(context, action) {
     if (action === "cancel" || action === "clean") {
-      const hints = await clearHints(context);
+      const hints = await clearSessionHints(context);
       await finish(context);
       view.practice(null);
       if (action === "clean") {
@@ -468,13 +512,14 @@ export function createWordBridge(view, host = globalThis) {
     }
     const settings = view.settings();
     // 先清灰字，避免把旧提示算进作答。重复提示仍保留上次的级别。
-    if (!session || session.visibleHint || action === "submit") await clearHints(context);
+    if (!session || session.visibleHint || action === "submit") await clearSessionHints(context);
     if (session) {
       session.following = null;
       if (action === "submit") session.visibleHint = null;
     }
     let revision = editRevision;
-    let answer = session && await readAnswer(context, session);
+    const readCurrent = () => readAnswer(context, session, { sample: action === "hint" && settings.hintColor });
+    let answer = session && await readCurrent();
     if (!answer || !isCurrentAnswer(answer.text, view.entries())) {
       if (session) session.visibleHint = null;
       const match = await readTrigger(context, view.entries());
@@ -486,11 +531,11 @@ export function createWordBridge(view, host = globalThis) {
         view.message("没找到默写的开头，请在词条后重新输入左括号");
         return;
       }
-      answer = await readAnswer(context, session);
+      answer = await readCurrent();
     }
     if (action === "hint" && revision !== editRevision) {
       revision = editRevision;
-      answer = await readAnswer(context, session);
+      answer = await readCurrent();
       if (revision !== editRevision) {
         session.visibleHint = null;
         view.message("正在输入，请稍停一下再按提示键。");
@@ -516,7 +561,7 @@ export function createWordBridge(view, host = globalThis) {
         view.message(hint ? "当前词与释义不符" : "已到释义结尾");
         return;
       }
-      const controlId = await insertHint(context, hint.text, settings.hintColor);
+      const controlId = await insertHint(context, session, answer, hint.text, settings.hintColor);
       recordHint(session, { ...hint, controlId });
       view.practice({ term: session.term, hintCount: session.hintCount });
     } else if (action === "submit") {
@@ -617,7 +662,7 @@ export function createWordBridge(view, host = globalThis) {
     return enqueue(async context => {
       if (!session) return;
       if (key === "hintMode" || (key === "punctuationCounts" && session.following)) {
-        if (session.visibleHint) await clearHints(context);
+        if (session.visibleHint) await clearSessionHints(context);
         session.visibleHint = session.following = null;
       } else if (key === "autoHintAfterSpace" && !view.settings().autoHintAfterSpace &&
                  session.following?.waitingForSpace) {

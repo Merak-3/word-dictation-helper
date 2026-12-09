@@ -32,6 +32,133 @@ async function letterPractice(autoHintAfterSpace = false, options) {
   return model;
 }
 
+for (const markHinted of [true, false]) {
+  test("继承提示灰后逐字还原 keeps 和自动提示的 the，交卷和清理保留正文色 " + markHinted, async () => {
+    const { state, commands, settings, type } = await letterPractice(true, { inheritHintColor: true });
+    settings.markHinted = markHinted;
+    const start = state.caret;
+    state.colors[start - 1] = "#1255ab";
+    await commands.DictationHint();
+    for (const letter of "keeps the") {
+      const before = state.syncCount;
+      await type(letter);
+      assert.deepEqual(state.colors.slice(start, state.caret), Array(state.caret - start).fill("#1255ab"));
+      if (hints(state).length) assert.equal(state.colors[state.caret], settings.hintColor);
+      assert.ok(state.syncCount - before <= 3, "跟随时合并读写批次");
+    }
+    await commands.DictationSubmit();
+    const color = markHinted ? settings.hintedColor : "#1255ab";
+    assert.deepEqual(state.colors.slice(start), [...Array(5).fill(color), "#1255ab", ...Array(3).fill(color)]);
+    await commands.DictationCancel();
+    assert.deepEqual(state.colors.slice(start), Array(9).fill("#1255ab"));
+  });
+}
+
+test("首字母、整个词和中文提示撤下时恢复正文色，不依赖标色或交卷", async () => {
+  for (const hintMode of ["firstLetter", "wholeWord", "letterByLetter"]) {
+    for (const [term, answer] of [["apple", "One"], ["春天", "春"]]) {
+      const { state, settings, type, bridge } = await setup({ inheritHintColor: true, desktopColors: false });
+      Object.assign(settings, { hintMode, markHinted: false });
+      await type(term + "（");
+      await bridge.command("hint");
+      for (const char of answer) {
+        await type(char);
+        assert.equal(state.colors[state.caret - 1], "#000000", hintMode + char);
+      }
+      await bridge.command("submit");
+      assert.ok(state.colors.every(color => color === "#000000"));
+    }
+  }
+});
+
+test("清除灰字赶在输入事件前，仍恢复自动色或主题色，清理后不变灰", async () => {
+  for (const end of ["submit", "cancel", "clean", "hint", "hintMode"]) {
+    for (const style of [{ auto: true }, { theme: "Accent5", tint: -0.35 }]) {
+      const { state, bridge, settings, replace } = await letterPractice(false, { inheritHintColor: true });
+      const start = state.caret;
+      Object.assign(state.attributes[start - 1], style);
+      if (style.theme) state.colors[start - 1] = "#4080bc";
+      await bridge.command("hint");
+      replace(start, start, "keeps");
+      assert.equal(state.colors[start], settings.hintColor);
+      if (end === "hintMode") {
+        settings.hintMode = "wholeWord";
+        await bridge.settingsChanged(end);
+      } else await bridge.command(end);
+      if (end === "submit") assert.equal(state.colors[start], settings.hintedColor);
+      if (end !== "submit" && end !== "hintMode") assert.notEqual(state.colors[start], settings.hintColor, end);
+      await bridge.command("clean");
+      for (let i = start; i < start + 5; i++) {
+        assert.equal(state.colors[i], style.theme ? "#4080bc" : "#000000", end);
+        for (const [key, value] of Object.entries(style)) assert.equal(state.attributes[i][key], value);
+      }
+    }
+  }
+});
+
+test("灰字回退到括号色，只修正本次作答内的同色字，保留其他颜色和已有控件", async () => {
+  const { state, bridge, settings, type, replace, change } = await setup({ inheritHintColor: true, initial: "前\r后" });
+  state.caret = 2;
+  state.colors.fill(settings.hintColor);
+  await type("apple（");
+  state.colors[state.caret - 1] = "#0000ff";
+  await type(beforeKeeps);
+  const start = state.caret;
+  state.colors[start - 1] = settings.hintColor;
+  state.colors[start - 3] = settings.hintColor;
+  state.controls.push({ tag: "dictation-mark-hint", id: 80, start: start - 3, end: start - 2 });
+  Object.assign(settings, { hintMode: "letterByLetter", markHinted: false });
+  await bridge.command("hint");
+  assert.equal(hints(state)[0].text, "k");
+  replace(start, start, "kee");
+  state.colors[start + 1] = "#bb00bb";
+  await change();
+  assert.deepEqual(state.colors.slice(start - 1, state.caret), ["#0000ff", "#0000ff", "#bb00bb", "#0000ff"]);
+  assert.equal(state.colors[start - 3], settings.hintColor);
+  assert.equal(state.colors[0], settings.hintColor);
+  assert.equal(state.colors.at(-1), settings.hintColor);
+  assert.equal(hints(state)[0].font.color, settings.hintColor);
+  await bridge.command("cancel");
+  assert.equal(state.colors.at(-1), settings.hintColor);
+});
+
+test("更换灰字颜色按实际显示色还原，空格后重新读取正文色，打错停止也不留灰", async () => {
+  const { state, bridge, settings, type, replace, change } = await letterPractice(true, { inheritHintColor: true });
+  await bridge.command("hint");
+  settings.hintColor = "#aa4499";
+  await bridge.settingsChanged("hintColor");
+  await type("k");
+  assert.equal(state.colors[state.caret - 1], "#000000");
+  assert.equal(hints(state)[0].font.color, settings.hintColor);
+  await type("eeps");
+  replace(state.caret, state.caret, " ");
+  state.colors[state.caret - 1] = "#0000ff";
+  await change();
+  assert.equal(hints(state)[0].text, "t");
+  await type("tx");
+  assert.equal(hints(state).length, 0);
+  assert.deepEqual(state.colors.slice(-8), [...Array(5).fill("#000000"), ...Array(3).fill("#0000ff")]);
+});
+
+test("标色前才继承到的灰色也不能写进原色记录", async () => {
+  const { state, bridge, settings, type } = await letterPractice(false, { inheritHintColor: true });
+  const start = state.caret;
+  state.colors[start - 1] = "#135792";
+  await bridge.command("hint");
+  await type("keeps");
+  const afterCleanup = state.syncCount + 2;
+  state.onSync = () => {
+    // 模拟清除控件之后 Word 才把格式传给整个词。
+    if (state.syncCount !== afterCleanup) return;
+    state.colors.fill(settings.hintColor, start);
+    state.onSync = null;
+  };
+  await bridge.command("submit");
+  assert.equal(marks(state)[0].font.color, settings.hintedColor);
+  await bridge.command("clean");
+  assert.deepEqual(state.colors.slice(start), Array(5).fill("#135792"));
+});
+
 test("逐字母 k → e → e → p → s，原控件内更新，词尾清除，默认不接续", async () => {
   const { state, commands, type, change, view, settings } = await letterPractice();
   const start = state.text;

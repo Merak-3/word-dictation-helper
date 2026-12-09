@@ -1,7 +1,7 @@
 // Small, in-memory Word model for exercising the bridge without Office.
 // Ranges use character offsets. This cannot reproduce native Word formatting or IME behavior.
 export function wordHost({ events = true, initial = "", shortcuts = true, failEvents = false,
-  tracking = true, desktopColors = true } = {}) {
+  tracking = true, desktopColors = true, inheritHintColor = false } = {}) {
   let nextId = 0;
   const state = {
     text: initial, caret: initial.length, controls: [], tracked: new Set(), colors: Array(initial.length).fill("#000000"),
@@ -11,6 +11,9 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
   };
   function replace(start, end, text) {
     const offset = text.length - (end - start);
+    const besideHint = state.controls.some(c => c.tag === "dictation-hint" && c.start === start);
+    const source = inheritHintColor ? (besideHint ? start : start - 1) : -1;
+    const color = state.colors[source] ?? "#000000", attributes = state.attributes[source];
     for (const obj of [...state.controls, ...state.tracked, ...state.bookmarks.values()]) {
       if (obj.start >= start) {
         obj.start += offset;
@@ -21,8 +24,8 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
     }
     state.text = state.text.slice(0, start) + text + state.text.slice(end);
     if (state.caret >= end) state.caret += offset;
-    state.colors.splice(start, end - start, ...Array(text.length).fill("#000000"));
-    state.attributes.splice(start, end - start, ...Array.from(text.split(""), () => ({})));
+    state.colors.splice(start, end - start, ...Array(text.length).fill(color));
+    state.attributes.splice(start, end - start, ...Array.from(text.split(""), () => ({ ...attributes })));
   }
   class Range {
     constructor(start, end = start) { this.start = start; this.end = end; }

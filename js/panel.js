@@ -1,6 +1,6 @@
 import { termKey } from "./practice.js?v=6";
 import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=6";
-import { createWordBridge } from "./word.js?v=6";
+import { createWordBridge } from "./word.js?v=7";
 import { download } from "./download.js";
 
 const $ = id => document.getElementById(id);
