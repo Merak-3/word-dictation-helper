@@ -318,8 +318,8 @@ test("过长或跨段的括号和选区只提示，未知词条不回退到括�
     ["（market\r中间段\rfailure）", "（market\r中间段\rfailure".length],
     ["（failure\r中间段\r结尾）", "（failure".length],
     ["（开头\r甲\rfailure\r乙\r结尾）", "（开头\r甲\rfailure".length],
-    ["(" + long + ")"], [long, 0, long.length], ["（market failure）", 1, 7, "market"],
-    ["（system failure）", undefined, null, "system failure"]
+    ["(" + long + ")"], [long, 0, long.length], ["（market failure）", 2, 6, "arke"],
+    ["（system outage）", undefined, null, "system outage"]
   ]) {
     const { state, view, commands } = await economics({ initial });
     state.caret = caret ?? initial.length;
@@ -330,6 +330,17 @@ test("过长或跨段的括号和选区只提示，未知词条不回退到括�
     assert.equal(state.text, initial);
     assert.equal(state.caret, caret ?? initial.length);
     assert.equal(state.selection, selection ?? null);
+  }
+});
+
+test("明确选中的部分词名和包含词条的短语可以双向按完整单词匹配", async () => {
+  for (const [initial, selection, expected] of [
+    ["（market failure）", 7, marketNotes], ["（system failure）", null, "\rfailure：失败"]
+  ]) {
+    const { state, bridge } = await economics({ initial });
+    if (selection) { state.caret = 1; state.selection = selection; }
+    await bridge.command("explain");
+    assert.equal(state.text, initial + expected);
   }
 });
 

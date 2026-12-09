@@ -80,10 +80,18 @@ main { padding:18px 18px 26px }
 kbd { background:var(--key); border:1px solid var(--line); box-shadow:0 1px var(--line); border-radius:5px; padding:1px 6px; font:500 12px/1.55 -apple-system,"Segoe UI",sans-serif; min-width:24px; text-align:center }
 .practice-tool h3 { margin:18px 0 4px }
 .practice-tool p { margin:0 0 10px; font-size:13px }
+#explanation-line { white-space:pre-wrap }
+#explanation-detail { margin-top:4px }
+#explanation-choices { display:flex; flex-wrap:wrap; gap:6px }
+#explanation-choices:not(:empty) { margin-top:9px }
+#explanation-choices button { max-width:100%; overflow-wrap:anywhere }
+#explanation-choices .link { padding-inline:5px }
 #topic-detail { display:block }
 #topic-setup .link { margin-right:12px }
 #ai-settings .group { padding-block:10px 14px; font-size:13px }
 #ai-settings .group>label { display:block; margin:12px 0 }
+#ai-settings .group>.ai-lookup { display:flex; gap:10px; align-items:center; justify-content:space-between; border-top:1px solid var(--line); padding-top:12px; margin-bottom:6px }
+#ai-explain-key,#ai-explain-info { margin:4px 0 10px }
 #ai-settings input[type=password],#ai-settings input[type=text],#ai-settings select { min-width:0; font-size:13px }
 #ai-settings #ai-key { margin:0 }
 #ai-settings select[aria-invalid=true] { border-color:var(--danger) }
@@ -125,8 +133,8 @@ input[type=file] { position:absolute; inset:0; opacity:0; width:100%; cursor:poi
 .hint-option input { flex:none; margin:0; accent-color:var(--primary); width:16px; height:16px; cursor:pointer }
 .hint-option small { display:block; font-size:12px; color:var(--muted); font-weight:400; margin-top:2px }
 .auto-hint { padding:9px 0 }
-.auto-hint:has(:disabled) { color:var(--muted); cursor:default }
-.auto-hint input:disabled { opacity:.45; cursor:default }
+.auto-hint:has(:disabled),.ai-lookup:has(:disabled) { color:var(--muted); cursor:default }
+input[role=switch]:disabled { opacity:.45; cursor:default }
 .setting { cursor:pointer; min-height:47px }
 input[role=switch] {
   appearance:none; -webkit-appearance:none; flex:none; width:36px; height:21px; background:#8992a4;

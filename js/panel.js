@@ -1,8 +1,8 @@
 import { termKey } from "./practice.js?v=13";
 import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=13";
-import { createWordBridge } from "./word.js?v=15";
+import { createWordBridge } from "./word.js?v=16";
 import { shortcutLabels, shortcutNames } from "./shortcuts.js?v=13";
-import { createTopicPanel } from "./topic-panel.js?v=15";
+import { createTopicPanel } from "./topic-panel.js?v=16";
 import { download } from "./download.js";
 
 const $ = id => document.getElementById(id);
@@ -206,6 +206,28 @@ function practice(active, report) {
   tab("practice");
 }
 
+function explanationResult({ line = "", detail = "", choices = [], cancel, busy = false } = {}) {
+  const notice = $("explanation-notice");
+  $("explain").disabled = busy;
+  $("explain").setAttribute("aria-busy", String(busy));
+  $("explanation-line").textContent = line;
+  note("explanation-detail", detail);
+  const buttons = $("explanation-choices");
+  buttons.replaceChildren(...choices.map(({ label, select }) => {
+    const button = element("button", label, "compact");
+    button.dir = "auto";
+    button.onclick = select;
+    return button;
+  }));
+  if (cancel) {
+    const button = element("button", "取消", "link");
+    button.onclick = cancel;
+    buttons.append(button);
+  }
+  notice.hidden = !line;
+  if (line) notice.scrollIntoView({ block: "nearest" });
+}
+
 function connection(state, warning) {
   const connected = state === "ready" || state === "poll";
   $("connection").textContent = { ready: "已连接", poll: "兼容模式", offline: "未连接" }[state];
@@ -219,6 +241,7 @@ const topic = createTopicPanel({ path, entries: () => data.entries, openSettings
 const word = createWordBridge({
   entries: () => data.entries, settings: () => data.settings, connection, practice, message, shortcuts: renderShortcuts,
   identifyTopic: topic.identifyTopic, topicResult: topic.topicResult,
+  identifyExplanation: topic.identifyExplanation, explanationResult,
   topicBusy(busy) {
     if (busy) message("");
     topic.topicBusy(busy);

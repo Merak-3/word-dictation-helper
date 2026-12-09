@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>默写助手</title>
   <link rel="icon" href="assets/icon-32.png">
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=16">
   <!-- Word 的任务窗格与快捷键运行时共用此页。 -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <script type="module" src="js/panel.js?v=15"></script>
+  <script type="module" src="js/panel.js?v=16"></script>
 </head>
 <body class="pane">
   <header class="pane-head">
@@ -30,6 +30,13 @@
     <p class="notice" id="host-warning" hidden></p>
     <p class="notice error" role="alert" id="save-warning" hidden></p>
     <p id="message" class="notice" role="status" hidden></p>
+    <div id="explanation-notice" class="notice" hidden>
+      <div role="status">
+        <strong id="explanation-line"></strong>
+        <div id="explanation-detail" class="minor" hidden></div>
+      </div>
+      <div id="explanation-choices"></div>
+    </div>
     <div id="topic-notice" class="notice" role="status" hidden>
       <strong id="topic-line"></strong>
       <span id="topic-detail"></span>
@@ -82,7 +89,7 @@
       </section>
       <section class="practice-tool" aria-labelledby="explain-title">
         <h3 id="explain-title">在下一段写出解释和组成部分</h3>
-        <p id="explain-help">输入（market failure），把光标放在括号内或紧跟右括号后。也可以直接选中词条。</p>
+        <p id="explain-help">输入（market failure），把光标放在括号内或紧跟右括号后。也可以直接选中词条。只记得部分词名时，插件会先在本机查找近似词条。</p>
         <p id="explain-active" hidden>作答时，选中词条或把光标放在词条末尾。解释会写在作答下方，当前默写继续。</p>
         <button id="explain" class="wide" disabled>解释</button>
       </section>
@@ -193,7 +200,7 @@
       <p class="minor">以上练习设置自动保存在本机。</p>
       <form id="ai-settings" autocomplete="off" aria-labelledby="ai-title">
         <h3 id="ai-title">AI 识别</h3>
-        <p class="minor">识别时会把题目和全部词条的名称、简短解释及组成部分发给你选的 AI 服务商。未选中文字时发送光标所在整段。密钥只保存在这台电脑的插件里。</p>
+        <p class="minor">识别 topic 时会把题目和全部词条的名称、简短解释及组成部分发给你选的 AI 服务商。未选中文字时发送光标所在整段。密钥只保存在这台电脑的插件里。</p>
         <div class="group">
           <div class="row between">
             <label for="ai-key">API 密钥</label>
@@ -213,6 +220,11 @@
             <input id="ai-model" list="ai-models" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="选择服务商后自动填入" disabled>
           </label>
           <datalist id="ai-models"></datalist>
+          <label class="ai-lookup">解释查不到时让 AI 帮忙找词条
+            <input type="checkbox" role="switch" id="ai-explain" aria-describedby="ai-explain-key ai-explain-info" checked disabled>
+          </label>
+          <p class="minor" id="ai-explain-key">请先填写 API 密钥。</p>
+          <p class="minor" id="ai-explain-info">本机无法确定唯一词条时，会将括住或选中的词、所在段落（最多 1000 字）和候选词条发给所选的 AI 服务商。没有本机候选时发送全部词条。</p>
           <div class="row">
             <button type="button" id="clear-key" class="compact">清除密钥</button>
             <button type="submit" class="primary compact">保存</button>

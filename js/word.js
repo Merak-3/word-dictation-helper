@@ -2,8 +2,8 @@ import {
   matchTerm, insertedAt, scanLimit, findTrigger, isCurrentAnswer,
   tokenize, compare, startPractice, nextHint, followHint, recordHint, hintPassed, colorPlan
 } from "./practice.js?v=13";
-import { findExplanation, explanationParagraphs } from "./explain.js?v=15";
-import { emptyLibrary, validateTopicText } from "./ai-settings.js?v=14";
+import { findExplanation, findExplanationCandidates, explanationParagraphs } from "./explain.js?v=16";
+import { emptyLibrary, validateTopicText } from "./ai-settings.js?v=16";
 import { decodeColor, hintStamp, makeMark, originalColor, parseMark, rgb } from "./marks.js";
 import { createShortcutEditor } from "./shortcut-editor.js?v=13";
 
@@ -505,6 +505,7 @@ export function createWordBridge(view, host = globalThis) {
   let Word;
   let session = null, ready = false, events = false, lastStart = null;
   let identifying = false, topicRange = null;
+  let explaining = false, pendingExplanation = null;
   let queue = Promise.resolve(), polling = false, timer, editRevision = 0;
   let kept = 0;
   const snapshots = new Map();
@@ -528,7 +529,7 @@ export function createWordBridge(view, host = globalThis) {
   // 事件、快捷键和面板按钮共用一个串行队列，防止快速连按时叠放多个灰字。
   function enqueue(task, action) {
     queue = queue.then(async () => {
-      const scope = session?.anchor ?? lastStart ?? topicRange;
+      const scope = session?.anchor ?? lastStart ?? topicRange ?? pendingExplanation?.range;
       // 让跟踪的 Range 始终使用创建它的 RequestContext。
       if (scope) await Word.run(scope, task);
       else await Word.run(task);
@@ -573,12 +574,18 @@ export function createWordBridge(view, host = globalThis) {
       isCurrentAnswer(anchor.text.slice(1), entries) ? last : null;
   }
 
-  const explain = wordStep("写出解释", async context => {
+  function releaseExplanation() {
+    pendingExplanation?.range.untrack();
+    pendingExplanation = null;
+  }
+
+  const readExplanation = wordStep("写出解释", async context => {
+    releaseExplanation();
     if (session) {
       await clearSessionHints(context);
       session.visibleHint = session.following = null;
     }
-    const selection = context.document.getSelection();
+    const selection = context.document.getSelection().getRange("Whole");
     selection.load("text,isEmpty");
     const point = selection.getRange("Start");
     let paragraph = point.paragraphs.getFirst();
@@ -614,8 +621,22 @@ export function createWordBridge(view, host = globalThis) {
       input[before ? "moreBefore" : "moreAfter"] = false;
       target = findExplanation(input, entries);
     }
-    const { entry } = target;
-    if (!entry) return message(target.message, true);
+    const { query } = target;
+    let { entry } = target;
+    if (!entry) {
+      if (!query || !entries.length) return message(target.message, true);
+      const matches = findExplanationCandidates(entries, query).map(item => item.entry);
+      if (matches.length !== 1) {
+        // 只有等待服务商或用户选择时才跨 Word.run 跟踪范围。仅保留这一段，不发送跨段查括号的文字。
+        const range = selection.track();
+        try { await context.sync(); }
+        catch (error) { range.untrack(); throw error; }
+        pendingExplanation = { range, session, matches, query, missing: target.message,
+          paragraph: paragraph.text, offset: prefix.text.length, selection: input.selection };
+        return;
+      }
+      entry = matches[0];
+    }
     const last = answerEnd(entries);
     if (last) {
       paragraph = last;
@@ -624,6 +645,10 @@ export function createWordBridge(view, host = globalThis) {
       next.load("text");
       await context.sync();
     }
+    await writeExplanation(context, entry, paragraph, next, !!query);
+  });
+
+  async function writeExplanation(context, entry, paragraph, next, approximate) {
     if (!next.isNullObject && next.text.startsWith(entry.term + "：")) return message("下面已经有解释了");
 
     // “后续段落样式”可能不同，逐段沿用原段落的本地样式名。不替换或重选用户的选区。
@@ -633,8 +658,80 @@ export function createWordBridge(view, host = globalThis) {
       if (paragraph.style) after.style = paragraph.style;
     }
     await context.sync();
-    message("已在下方写出「" + entry.term + "」的解释。");
-  });
+    message(approximate ? "已按「" + entry.term + "」解释" : "已在下方写出「" + entry.term + "」的解释。");
+  }
+
+  async function completeExplanation(lookup, entry) {
+    if (lookup !== pendingExplanation || lookup.done) return;
+    lookup.done = true;
+    view.explanationResult?.();
+    await enqueue(wordStep("写出解释", async context => {
+      if (lookup !== pendingExplanation) return;
+      try {
+        if (!entry) return;
+        const original = lookup.range.paragraphs.getFirst();
+        const answerEnd = checkAnswerEnd(original.getRange("Start"));
+        original.load("style");
+        await context.sync();
+        const paragraph = answerEnd(view.entries()) ?? original;
+        if (paragraph !== original) paragraph.load("style");
+        const next = paragraph.getNextOrNullObject();
+        next.load("text");
+        // 同时核对原位置、选区、整段上下文和默写会话。同文的另一段也不能代写。
+        const selection = context.document.getSelection();
+        selection.load("text,isEmpty");
+        const position = lookup.range.compareLocationWith(selection);
+        const current = selection.paragraphs.getFirst();
+        current.load("text");
+        const revision = editRevision;
+        await context.sync();
+        if (position.value !== "Equal" || (selection.isEmpty ? null : selection.text) !== lookup.selection ||
+            current.text !== lookup.paragraph || session !== lookup.session || revision !== editRevision) {
+          view.explanationResult({ line: explanationParagraphs(entry).join("\n"), detail: "光标、选区或段落已变，未写入正文。" });
+          return;
+        }
+        await writeExplanation(context, entry, paragraph, next, true);
+      } finally {
+        releaseExplanation();
+        await context.sync();
+      }
+    }), "explain");
+  }
+
+  async function explain() {
+    if (explaining) return;
+    explaining = true;
+    view.explanationResult?.();
+    view.message("");
+    try {
+      await enqueue(readExplanation, "explain");
+      const lookup = pendingExplanation;
+      if (!lookup) return;
+      const { query, matches, missing, paragraph, offset } = lookup;
+      const candidates = matches.length ? matches : [...view.entries()];
+      // 服务商请求和等待点击都在 Word 队列之外。
+      const result = await view.identifyExplanation?.({ query, paragraph, offset, candidates },
+        () => view.explanationResult({ line: "正在查找词条…", busy: true }));
+      const entry = result?.term && candidates.find(item => item.term === result.term);
+      if (entry && result.confidence === "high") return await completeExplanation(lookup, entry);
+
+      const detail = result?.reason ? "未能使用 AI：" + result.reason : "";
+      if (!entry && !matches.length) {
+        await completeExplanation(lookup);
+        if (detail) view.explanationResult({ line: missing, detail });
+        else message(missing, true);
+        return;
+      }
+      const line = entry ? "你是不是要找「" + entry.term + "」？" :
+        result?.term === null ? missing + "。也可以选择下方的近似词条。" : "「" + query + "」匹配到多个词条，请选择。";
+      const choices = (entry ? [entry] : matches.slice(0, 8)).map(item => ({
+        label: entry ? "解释它" : item.term, select: () => completeExplanation(lookup, item)
+      }));
+      view.explanationResult({ line, detail, choices, cancel: () => completeExplanation(lookup) });
+    } finally {
+      explaining = false;
+    }
+  }
 
   async function identifyTopic() {
     if (identifying) return;
@@ -907,7 +1004,6 @@ export function createWordBridge(view, host = globalThis) {
   }
 
   async function execute(context, action) {
-    if (action === "explain") return explain(context);
     if (action === "cancel" || action === "clean") {
       const hints = await clearSessionHints(context);
       const currentFeatures = session?.features ?? { ...features };
@@ -987,6 +1083,7 @@ export function createWordBridge(view, host = globalThis) {
       return Promise.resolve();
     }
     if (action === "topic") return identifyTopic();
+    if (action === "explain") return explain();
     return enqueue(context => execute(context, action), action);
   }
 

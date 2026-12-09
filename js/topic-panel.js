@@ -1,10 +1,24 @@
-import { DEFAULT_MODELS, detectProvider, normalizeKey, openAISettings, providerPrompt } from "./ai-settings.js?v=14";
-import { identifyTopic } from "./ai-topic.js?v=15";
+import { DEFAULT_MODELS, detectProvider, normalizeKey, openAISettings, providerPrompt } from "./ai-settings.js?v=16";
+import { identifyExplanation, identifyTopic } from "./ai-topic.js?v=16";
+
+// 请求前重读密钥和开关，其他面板可能已经关闭查词或清除了密钥。
+export async function requestExplanation(store, input, onStart) {
+  let settings;
+  try { settings = store.read(); }
+  catch (error) { return { reason: error.message }; }
+  if (!settings?.explain) return null;
+  onStart();
+  try { return await identifyExplanation({ ...settings, ...input }); }
+  catch (error) {
+    return { reason: error?.name === "TopicError" ? error.message : "查找失败，请稍后再试。" };
+  }
+}
 
 export function createTopicPanel({ path, entries, openSettings }) {
   const $ = id => document.getElementById(id);
   const store = openAISettings(window, path);
   const key = $("ai-key"), provider = $("ai-provider"), model = $("ai-model");
+  const explain = $("ai-explain");
   let manual = false, dirty = false;
 
   function showKey(show) {
@@ -31,9 +45,15 @@ export function createTopicPanel({ path, entries, openSettings }) {
     if (value === "openai") suggestions.push("gpt-5-nano");
     $("ai-models").replaceChildren(...suggestions.map(id => new Option(id, id)));
   }
+  function updateExplain() {
+    explain.disabled = !normalizeKey(key.value);
+    $("ai-explain-key").hidden = !explain.disabled;
+  }
   function display(settings) {
     showKey(false);
     key.value = settings?.key ?? "";
+    explain.checked = settings?.explain ?? true;
+    updateExplain();
     setProvider(settings?.provider ?? "", settings?.model);
     manual = dirty = false;
     feedback("");
@@ -54,6 +74,7 @@ export function createTopicPanel({ path, entries, openSettings }) {
   };
   key.oninput = () => {
     changed();
+    updateExplain();
     // 手动指定只对本次编辑优先。替换已保存的密钥时重新判断，避免沿用上一家的设置。
     if (!normalizeKey(key.value)) manual = false;
     if (!manual) {
@@ -67,13 +88,14 @@ export function createTopicPanel({ path, entries, openSettings }) {
     setProvider(provider.value || detectProvider(key.value));
   };
   model.oninput = changed;
+  explain.onchange = changed;
   $("show-key").onclick = () => showKey(key.type === "password");
   document.addEventListener("visibilitychange", () => { if (document.hidden) showKey(false); });
   $("ai-settings").onsubmit = event => {
     event.preventDefault();
     showKey(false);
     try {
-      display(store.save({ key: key.value, provider: provider.value, model: model.value }));
+      display(store.save({ key: key.value, provider: provider.value, model: model.value, explain: explain.checked }));
       feedback("AI 设置已保存在本机。");
     } catch (error) { feedback(error.message, true); }
   };
@@ -129,5 +151,10 @@ export function createTopicPanel({ path, entries, openSettings }) {
   function topicResult(line, moved) {
     result(line, moved ? "题目或光标位置已变，未写入正文。" : "");
   }
-  return { identifyTopic: request, topicBusy, topicResult, hideKey: () => showKey(false) };
+  function lookup(input, onStart) {
+    if (!explain.checked || explain.disabled) return null;
+    if (dirty) return { reason: "请先在设置页保存 AI 设置。" };
+    return requestExplanation(store, input, onStart);
+  }
+  return { identifyTopic: request, identifyExplanation: lookup, topicBusy, topicResult, hideKey: () => showKey(false) };
 }

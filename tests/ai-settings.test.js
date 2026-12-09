@@ -26,9 +26,9 @@ test("不猜测模糊密钥的归属，允许手选覆盖，空模型回到所�
   for (const key of ["", " Bearer ", "sk-test", "unrecognized"]) assert.throws(() => store.save({ key }));
   assert.equal(store.read(), null);
   store.save({ key: "sk-ant-test", provider: "openai", model: " custom " });
-  assert.deepEqual(store.read(), { key: "sk-ant-test", provider: "openai", model: "custom" });
+  assert.deepEqual(store.read(), { key: "sk-ant-test", provider: "openai", model: "custom", explain: true });
   store.save({ key: "  Bearer sk-test ", provider: "deepseek", model: " " });
-  assert.deepEqual(store.read(), { key: "sk-test", provider: "deepseek", model: DEFAULT_MODELS.deepseek });
+  assert.deepEqual(store.read(), { key: "sk-test", provider: "deepseek", model: DEFAULT_MODELS.deepseek, explain: true });
   store.save({ key: "sk-proj-test" });
   assert.equal(store.read().model, "gpt-6-luna");
   store.save({ key: "sk-ant-test" });
@@ -42,7 +42,7 @@ test("AI 配置独立保存和清除，多面板合并、JSON 备份恢复和 CS
   const a = openLibrary(host, libraryKey), b = openLibrary(host, libraryKey);
   const settings = { key: "sk-test-private", model: "test-only-model", provider: "deepseek" };
   store.save(settings);
-  assert.deepEqual(other.read(), settings);
+  assert.deepEqual(other.read(), { ...settings, explain: true });
   assert.equal(host.localStorage.getItem(libraryKey), null);
   a.save({ ...a.data }, { entries: [makeEntry("market failure", "Definition.")] });
   b.save({ ...b.data }, { settings: { ...b.data.settings, markHinted: false } });
@@ -57,6 +57,17 @@ test("AI 配置独立保存和清除，多面板合并、JSON 备份恢复和 CS
   other.clear();
   assert.equal(store.read(), null);
   assert.deepEqual(openLibrary(host, libraryKey).data, a.data);
+});
+
+test("已有的 AI 配置默认开启辅助查词，关闭后其他面板同步读取，清除密钥一并清除开关", () => {
+  const host = storage(), store = openAISettings(host, "/");
+  const legacy = { key: "sk-proj-test", provider: "openai", model: "model" };
+  host.localStorage.setItem(store.name, JSON.stringify(legacy));
+  assert.equal(store.read().explain, true);
+  store.save({ ...legacy, explain: false });
+  assert.deepEqual(openAISettings(host, "/").read(), { ...legacy, explain: false });
+  store.clear();
+  assert.equal(store.read(), null);
 });
 
 test("存储拒绝访问和损坏的设置均不回显密钥", () => {

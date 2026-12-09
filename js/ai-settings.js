@@ -38,18 +38,18 @@ export function openAISettings(host, path) {
     try {
       const raw = host.localStorage.getItem(name);
       if (raw === null) return null;
-      const { key, provider, model } = JSON.parse(raw);
+      const { key, provider, model, explain = true } = JSON.parse(raw);
       if (normalizeKey(key) && Object.hasOwn(DEFAULT_MODELS, provider) && typeof model === "string") {
-        return { key: normalizeKey(key), provider, model: model.trim() || DEFAULT_MODELS[provider] };
+        return { key: normalizeKey(key), provider, model: model.trim() || DEFAULT_MODELS[provider], explain: explain === true };
       }
     } catch { /* 存储和解析异常可能含有原始数据，不能直接展示。 */ }
     throw new Error("无法读取 AI 设置，请检查本机存储权限或重新保存密钥。");
   }
-  function save({ key, provider, model }) {
+  function save({ key, provider, model, explain = true }) {
     key = normalizeKey(key);
     provider = provider || detectProvider(key);
     if (!key || !Object.hasOwn(DEFAULT_MODELS, provider)) throw new Error(providerPrompt(key));
-    const settings = { key, provider, model: model?.trim() || DEFAULT_MODELS[provider] };
+    const settings = { key, provider, model: model?.trim() || DEFAULT_MODELS[provider], explain: explain === true };
     try { host.localStorage.setItem(name, JSON.stringify(settings)); }
     catch { throw new Error("AI 设置保存失败，请检查本机存储权限和剩余空间。"); }
     return settings;

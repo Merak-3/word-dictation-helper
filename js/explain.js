@@ -43,7 +43,56 @@ export function findExplanation({ selection, before, after, inAnswer, moreBefore
     term = prefix.match(/[^\s()（）]+$/u)?.[0] ?? "";
   }
   if (entry) return { entry };
-  return { message: term ? "词库里没有「" + term + "」，可以在词库里添加" : invalid };
+  if (!term) return { message: invalid };
+  const message = "词库里没有「" + term + "」，可以在词库里添加";
+  // 普通光标前的后缀只用于精确匹配，不能把未明确选中或括住的文字交给 AI。
+  return raw == null ? { message } : { message, query: term };
+}
+
+function singular(word) {
+  if (!/^[a-z]{4,}$/u.test(word)) return word;
+  if (word.endsWith("ies")) return word.slice(0, -3) + "y";
+  // boxes、classes 去掉 es，services 等本身以 e 结尾的词只去掉 s。
+  if (/(?:[sxz]|ch|sh|o)es$/u.test(word)) return word.slice(0, -2);
+  return word.endsWith("ss") ? word : word.replace(/s$/u, "");
+}
+
+export function normalizeExplanationTerm(term) {
+  return term.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "")
+    .replace(/[\s\p{Pd}_/]+/gu, " ").trim().replace(/['’]s(?= |$)/gu, "")
+    .replace(/^(?:the|an?)(?: |$)/u, "").split(" ").map(singular).join(" ");
+}
+
+// 跳过共同前缀后，剩余的内容必须只差一次替换、插入或删除。
+function oneEdit(a, b) {
+  if (Math.abs(a.length - b.length) > 1 || a === b) return false;
+  if (a.length > b.length) [a, b] = [b, a];
+  let i = 0;
+  while (a[i] === b[i]) i++;
+  return a.slice(a.length === b.length ? i + 1 : i) === b.slice(i + 1);
+}
+
+export function findExplanationCandidates(entries, query) {
+  const key = normalizeExplanationTerm(query);
+  if (!key) return [];
+  const words = key.split(" ");
+  const prefix = /^[a-z]{4,}$/u.test(key);
+  const typo = key.replace(/[^a-z]/gu, "").length >= 5;
+  const groups = { A: [], B: [], C: [], D: [] };
+  for (const entry of entries) {
+    const name = normalizeExplanationTerm(entry.term);
+    if (!name) continue;
+    const parts = name.split(" ");
+    let grade;
+    if (key === name) grade = "A";
+    else if (words.every(word => parts.includes(word)) || parts.every(word => words.includes(word))) grade = "B";
+    else if (prefix && parts.some(word => word.startsWith(key))) grade = "C";
+    else if (typo && (oneEdit(key, name) || parts.some(word => oneEdit(key, word)))) grade = "D";
+    else continue;
+    groups[grade].push({ entry, grade });
+  }
+  const best = Object.values(groups).find(group => group.length) ?? [];
+  return best.sort((a, b) => a.entry.term.length - b.entry.term.length);
 }
 
 const abbreviations = new Set([
