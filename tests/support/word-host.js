@@ -1,21 +1,27 @@
 // Small, in-memory Word model for exercising the bridge without Office.
 // Ranges use character offsets. This cannot reproduce native Word formatting or IME behavior.
-export function wordHost({ events = true, initial = "", shortcuts = true, failEvents = false } = {}) {
+export function wordHost({ events = true, initial = "", shortcuts = true, failEvents = false,
+  tracking = true, desktopColors = true } = {}) {
+  let nextId = 0;
   const state = {
     text: initial, caret: initial.length, controls: [], tracked: new Set(), colors: Array(initial.length).fill("#000000"),
-    commands: {}, handlers: {}, selection: null
+    commands: {}, handlers: {}, selection: null, bookmarks: new Map(), tracking: "Off", revisions: [],
+    attributes: Array.from(initial.split(""), () => ({}))
   };
   function replace(start, end, text) {
     const offset = text.length - (end - start);
-    for (const obj of [...state.controls, ...state.tracked]) {
+    for (const obj of [...state.controls, ...state.tracked, ...state.bookmarks.values()]) {
       if (obj.start >= start) {
         obj.start += offset;
+        obj.end += offset;
+      } else if (start < obj.end) {
         obj.end += offset;
       }
     }
     state.text = state.text.slice(0, start) + text + state.text.slice(end);
     if (state.caret >= end) state.caret += offset;
     state.colors.splice(start, end - start, ...Array(text.length).fill("#000000"));
+    state.attributes.splice(start, end - start, ...Array.from(text.split(""), () => ({})));
   }
   class Range {
     constructor(start, end = start) { this.start = start; this.end = end; }
@@ -24,7 +30,17 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
     load() { return this; }
     track() { state.tracked.add(this); return this; }
     untrack() { state.tracked.delete(this); }
-    getRange(location) { return new Range(location === "End" ? this.end : this.start); }
+    getRange(location) {
+      if (location === "Whole") return new Range(this.start, this.end);
+      return new Range(location === "End" ? this.end : this.start);
+    }
+    get parentContentControlOrNullObject() {
+      const parent = state.controls.find(c => c.start <= this.start && c.end >= this.end);
+      return { load() {}, isNullObject: !parent, id: parent?.id };
+    }
+    get contentControls() {
+      return { load() {}, items: state.controls.filter(c => c.start >= this.start && c.end <= this.end) };
+    }
     expandTo(other) { return new Range(Math.min(this.start, other.start), Math.max(this.end, other.end)); }
     expandToOrNullObject(other) { return this.expandTo(other); }
     compareLocationWith(other) {
@@ -41,10 +57,35 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
     }
     get font() {
       const range = this;
-      return { load() {}, get color() { return state.colors[range.start] ?? "#000000"; },
-        set color(value) { state.colors.fill(value, range.start, range.end); } };
+      const first = () => state.attributes[range.start] ?? {};
+      const set = attributes => {
+        for (let i = range.start; i < range.end; i++) Object.assign(state.attributes[i], attributes);
+      };
+      return { load() {},
+        get color() {
+          const colors = state.colors.slice(range.start, range.end);
+          return colors.every(color => color === colors[0]) ? colors[0] : "";
+        },
+        set color(value) {
+          if (state.failColor) throw Error("Protected");
+          state.colors.fill(value, range.start, range.end);
+          set({ auto: false, theme: null, tint: 0 });
+        },
+        get colorIndex() { return first().auto ? "Auto" : "Black"; },
+        set colorIndex(value) { set({ auto: value === "Auto" }); state.colors.fill("#000000", range.start, range.end); },
+        get textColor() {
+          if (!desktopColors) throw Error("No theme API");
+          return { load() {}, get objectThemeColor() { return first().theme ?? "NotThemeColor"; },
+            set objectThemeColor(value) { set({ theme: value }); state.colors.fill("#4080bc", range.start, range.end); },
+            get tintAndShade() { return first().tint ?? 0; },
+            set tintAndShade(value) { set({ tint: value }); } };
+        }
+      };
     }
-    search(query) {
+    search(query, options) {
+      if (options?.matchWildcards && query === "?") {
+        return { load() {}, items: this.text.split("").map((_, i) => new Range(this.start + i, this.start + i + 1)) };
+      }
       const text = query.replaceAll("^^", "^");
       const items = [];
       for (let i = this.text.indexOf(text); i >= 0; i = this.text.indexOf(text, i + text.length)) {
@@ -59,10 +100,14 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
     insertContentControl() {
       const range = this;
       const control = {
-        start: range.start, end: range.end, font: range.font,
+        id: ++nextId, start: range.start, end: range.end, load() {},
+        get font() { return new Range(this.start, this.end).font; },
+        get text() { return state.text.slice(this.start, this.end); },
         getRange(location) {
-          if (location !== "Before") throw Error("Caret must be outside the content control");
-          return new Range(this.start);
+          if (location === "Content") return new Range(this.start, this.end);
+          if (location === "Before") return new Range(this.start);
+          if (location === "After") return new Range(this.end);
+          throw Error("Unexpected control location");
         },
         delete(keep) {
           state.controls.splice(state.controls.indexOf(this), 1);
@@ -79,6 +124,12 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
     state.handlers[key] = handler;
   } });
   const document = {
+    load() {},
+    get changeTrackingMode() { return state.tracking; },
+    body: {
+      getRange: () => new Range(0, state.text.length),
+      getTrackedChanges: () => ({ load() {}, items: state.revisions })
+    },
     getSelection: () => new Range(state.caret, state.selection ?? state.caret),
     onParagraphChanged: register("changed"), onParagraphAdded: register("added"),
     contentControls: { getByTag: tag => ({ items: state.controls.filter(control => control.tag === tag), load() {} }) }
@@ -90,8 +141,11 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
       onReady: async () => ({ host: "Word" }), HostType: { Word: "Word" },
       actions: { associate(id, callback) { state.commands[id] = callback; } },
       context: {
-        requirements: { isSetSupported: (name, version) =>
-          name === "WordApi" ? (version === "1.3" || events) : shortcuts },
+        requirements: { isSetSupported: (name, version) => {
+          if (name === "WordApiDesktop") return desktopColors;
+          if (name === "WordApi") return version === "1.3" || (version === "1.4" ? tracking : events);
+          return shortcuts;
+        } },
         document: { addHandlerAsync(type, handler) { state.handlers.selected = handler; } }
       },
       EventType: { DocumentSelectionChanged: "selection" }

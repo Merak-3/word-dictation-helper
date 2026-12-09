@@ -1,20 +1,28 @@
 import {
   matchTerm, insertedAt, tokenize, compare, startPractice, nextHint, recordHint, hintPassed, colorPlan
 } from "./practice.js";
+import { decodeColor, hintStamp, makeMark, originalColor, parseMark, rgb } from "./marks.js";
 
 const tag = "dictation-hint";
+const hintMark = "dictation-mark-hint", errorMark = "dictation-mark-error";
 const literal = { matchWildcards: false, matchCase: true, matchWholeWord: false,
   ignorePunct: false, ignoreSpace: false };
 
 // 只删除本插件的灰字，绝不按颜色、当前选区或正文中的相同单词删除。
 async function clearHints(context) {
   const controls = context.document.contentControls.getByTag(tag);
-  controls.load("id");
+  controls.load("id,title,text");
   await context.sync();
   const count = controls.items.length;
-  for (const control of controls.items) control.delete(false); // false 同时删除灰字内容
+  let kept = 0;
+  for (const control of controls.items) {
+    // 旧版控件没有标题。新版若被手工改写，只解除控件，保留其中可能是正文的内容。
+    const edited = !!control.title && control.title !== hintStamp(control.text);
+    control.delete(edited);
+    if (edited) kept++;
+  }
   if (count) await context.sync();
-  return count;
+  return { deleted: count - kept, kept };
 }
 
 async function insertHint(context, caret, text, color) {
@@ -22,6 +30,7 @@ async function insertHint(context, caret, text, color) {
   const range = caret.insertText(text, "Start");
   const control = range.insertContentControl();
   control.tag = tag;
+  control.title = hintStamp(text);
   control.appearance = "Hidden";
   control.font.color = color;
   // Before 在控件的开始标记外。Start 在标记内，会导致用户的输入也被删除。
@@ -44,20 +53,142 @@ async function readAnswer(context, session) {
   return { caret, span, text: span.text.slice(1) };
 }
 
+// 只操作字体颜色。桌面 Word 还可以保留“自动”和主题色的语义，避免一律改为黑色。
+function setOriginal(font, code) {
+  const original = decodeColor(code);
+  if (original.auto) font.colorIndex = "Auto";
+  else if (original.theme) {
+    font.textColor.objectThemeColor = original.theme;
+    font.textColor.tintAndShade = original.tint;
+  } else font.color = original.color;
+}
+
+async function readMarks(context) {
+  const groups = [hintMark, errorMark].map(name => context.document.contentControls.getByTag(name));
+  for (const group of groups) group.load("id,title");
+  await context.sync();
+  return groups.flatMap(group => group.items);
+}
+
+// 只使用文档中的记录。无需当前会话、词库、颜色设置或上次保存时的光标位置。
+async function restoreMarks(context, controls, desktopColors) {
+  const stats = { removed: 0, edited: new Set(), unsupported: 0, invalid: 0 };
+  if (!controls.length) return stats;
+  const ranges = [];
+  for (const control of controls) {
+    const mark = parseMark(control.title);
+    if (!mark) {
+      stats.invalid++;
+      continue;
+    }
+    const range = control.getRange("Content");
+    range.load("isEmpty");
+    range.font.load("color");
+    ranges.push({ control, mark, range });
+  }
+  await context.sync();
+
+  // 若用户只重涂了一个词的一部分，逐字检查这一小段，保留之后手工调整的颜色。
+  const mixed = ranges.filter(({ range }) => !range.isEmpty && !rgb(range.font.color));
+  for (const item of mixed) {
+    item.parts = item.range.search("?", { matchWildcards: true });
+    item.parts.load("items/font/color");
+  }
+  if (mixed.length) await context.sync();
+
+  const remove = [];
+  for (const { control, mark, range, parts } of ranges) {
+    if (!range.isEmpty) {
+      const targets = parts ? parts.items : [range];
+      const ours = targets.filter(part => rgb(part.font.color) === mark.applied);
+      if (ours.length !== targets.length || !targets.length) stats.edited.add(control.id);
+      if (ours.length) {
+        if (!desktopColors && !decodeColor(mark.original).color) {
+          stats.unsupported++;
+          continue; // 保留控件，以便在支持主题色的 Word 中重试。
+        }
+        for (const target of ours) setOriginal(target.font, mark.original);
+      }
+    }
+    remove.push(control);
+  }
+  // 先确认还原成功，再仅解除控件。失败时原色记录仍可用于重试。
+  await context.sync();
+  for (const control of remove) control.delete(true);
+  await context.sync();
+  stats.removed = remove.length;
+  return stats;
+}
+
+async function cleanForSharing(context, features, hints) {
+  const doc = context.document;
+  const marks = await readMarks(context);
+  const stats = await restoreMarks(context, marks, features.desktopColors);
+
+  // 复查实际剩余的控件。只检查修订，不替用户接受、拒绝或关闭它们。
+  if (features.tracking) doc.load("changeTrackingMode");
+  const controls = doc.contentControls.getByTag(tag);
+  controls.load("id");
+  const revisions = features.revisions ? doc.body.getTrackedChanges() : null;
+  revisions?.load("type");
+  const remaining = await readMarks(context);
+  const warnings = [];
+  if (hints.kept) warnings.push("有 " + hints.kept + " 处提示被手动编辑，已保留其中的文字，请核对。");
+  if (stats.unsupported) warnings.push("部分自动色或主题色需用新版桌面 Word 还原。");
+  if (stats.invalid) warnings.push("部分标记缺少有效的原色记录，已保留，请手动检查。");
+  if (remaining.length > stats.unsupported + stats.invalid || controls.items.length) {
+    warnings.push("仍有标记未清理，请检查文档权限后重试。");
+  }
+  if ((features.tracking && doc.changeTrackingMode !== "Off") || revisions?.items.length) {
+    warnings.push("Word 已开启修订或有未处理的修订，请在「审阅」中检查后再发送。");
+  }
+  const counts = [];
+  if (hints.deleted) counts.push(hints.deleted + " 处提示字");
+  if (stats.removed) counts.push(stats.removed + " 处标记");
+  let text = counts.length ? "已清除 " + counts.join("、") + "。" : "";
+  if (!text && !warnings.length) text = "没有需要清理的内容。旧版标色请手动检查。";
+  if (stats.edited.size) text += "已保留手动改动的颜色。";
+  if (warnings.length) text += warnings.join("");
+  else if (counts.length) text += "请保存文档后再发送。";
+  return { text, warning: warnings.length > 0 };
+}
+
 // WordApi 1.3 没有按 JS 字符下标构造 Range 的接口。仅在本次作答范围内查找
 // 待着色的原文，再用从括号到命中位置的实际文本核对偏移，避免误染重复词和子串。
 async function paint(context, session, answer, settings, result) {
+  const { desktopColors } = session.features;
   const tokens = result?.actual ?? tokenize(answer.text, settings.punctuationCounts);
   const plan = colorPlan(session, tokens, settings, result);
+  const errors = new Set([...(result?.extra ?? []), ...(result?.wrong ?? []).map(pair => pair.actual)]);
+  const markTag = index => errors.has(index) ? errorMark : hintMark;
+  // 重新定位变长的单词、切换提示色或改标为错词前，先还原本轮对应的标记。
+  const outdated = new Map();
+  for (const [index, mark] of session.painted) {
+    const token = tokens[index];
+    if (!settings.markHinted || !settings.compareOnSubmit || (token &&
+        (mark.start !== token.start || mark.text !== token.text ||
+         mark.color !== plan.get(index) || mark.tag !== markTag(index)))) {
+      outdated.set(mark.id, index);
+    }
+  }
+  if (outdated.size) {
+    const controls = (await readMarks(context)).filter(control => outdated.has(control.id));
+    const stats = await restoreMarks(context, controls, desktopColors);
+    for (const [id, index] of outdated) {
+      session.painted.delete(index);
+      if (stats.edited.has(id)) plan.delete(index);
+    }
+  }
   const changes = new Map();
-  for (const index of new Set([...session.painted.keys(), ...plan.keys()])) {
-    const token = tokens[index], previous = session.painted.get(index);
-    if (!token) continue;
-    const color = plan.get(index);
-    if (previous && previous.start === token.start && previous.text === token.text &&
-        previous.color === color) continue;
-    if (!color && previous?.start !== token.start) continue;
-    changes.set(token.start, { index, token, color, previous });
+  for (const [index, color] of plan) {
+    const token = tokens[index];
+    if (!token || session.painted.has(index)) continue;
+    // 首字母输入即清除灰字，单词仍在逐键输入时等拼完再标色，避免把后续文字染色。
+    if (!result && !token.cjk && token.end === answer.text.length) {
+      const expected = tokenize(session.definition, settings.punctuationCounts)[index];
+      if (expected && token.key.length < expected.key.length) continue;
+    }
+    changes.set(token.start, { index, token, color });
   }
   if (!changes.size) return true;
   const groups = new Map();
@@ -72,41 +203,61 @@ async function paint(context, session, answer, settings, result) {
   }
   await context.sync();
   const candidates = [];
+  // 检查 Word 中的实时插入点，避免用户已继续输入时又把光标拉回刚标色的词尾。
+  const selection = context.document.getSelection();
+  selection.load("isEmpty");
+  const caret = selection.getRange("Start");
   for (const [text, hits] of groups) {
     for (const hit of hits.items) {
       if (hit.text !== text) continue;
       const prefix = answer.span.getRange("Start").expandTo(hit.getRange("Start"));
       prefix.load("text");
-      hit.font.load("color"); // 记录原色，关闭标记时只还原本插件改动过的词。
-      candidates.push({ prefix, hit });
+      hit.font.load(desktopColors ? "color,colorIndex" : "color");
+      if (desktopColors) hit.font.textColor.load("objectThemeColor,tintAndShade");
+      const parent = hit.parentContentControlOrNullObject;
+      parent.load("id");
+      const children = hit.contentControls;
+      children.load("id");
+      const atCaret = hit.getRange("End").compareLocationWith(caret);
+      candidates.push({ prefix, hit, parent, children, atCaret });
     }
   }
   await context.sync();
   const applied = [];
-  for (const { prefix, hit } of candidates) {
+  for (const { prefix, hit, parent, children, atCaret } of candidates) {
     const change = changes.get(prefix.text.length - 1);
     if (!change || change.token.text !== hit.text ||
         prefix.text !== session.bracket + answer.text.slice(0, change.token.start)) continue;
-    const { index, token, color, previous } = change;
-    const original = previous?.start === token.start ? previous.original : hit.font.color;
-    if (color) {
-      hit.font.color = color;
-      applied.push([index, { start: token.start, text: token.text, color, original }]);
-    } else {
-      if (hit.font.color?.toLowerCase() === previous.color.toLowerCase() && original) hit.font.color = original;
-      applied.push([index, null]);
+    const { index, token, color } = change;
+    if (!parent.isNullObject || children.items.length) continue; // 不嵌套或改写其他控件。
+    if (rgb(hit.font.color) === rgb(color)) {
+      changes.delete(token.start); // 本来就是这个颜色，不写入插件标记。
+      continue;
     }
+    const format = desktopColors ? hit.font.textColor : null;
+    const original = originalColor(hit.font.color,
+      desktopColors ? hit.font.colorIndex : null, format?.objectThemeColor, format?.tintAndShade);
+    if (!original) continue; // 无法取得单一原色时不覆盖原有的多色格式。
+    const control = hit.insertContentControl();
+    control.tag = markTag(index);
+    control.title = makeMark(original, color);
+    control.appearance = "Hidden";
+    control.font.color = color;
+    control.load("id");
+    if (selection.isEmpty && token.end === answer.text.length && atCaret.value === "Equal") {
+      control.getRange("After").select("Start");
+    }
+    applied.push({ index, token, color, control });
     changes.delete(token.start);
   }
   await context.sync();
-  for (const [index, state] of applied) {
-    if (state) session.painted.set(index, state);
-    else session.painted.delete(index);
+  for (const { index, token, color, control } of applied) {
+    session.painted.set(index, { start: token.start, text: token.text, color, tag: markTag(index), id: control.id });
   }
   return changes.size === 0;
 }
 
-export const actions = { DictationHint: "hint", DictationSubmit: "submit", DictationCancel: "cancel" };
+export const actions = { DictationHint: "hint", DictationSubmit: "submit", DictationCancel: "clean" };
 
 export function createWordBridge(view, host = globalThis) {
   const { Office } = host;
@@ -114,6 +265,7 @@ export function createWordBridge(view, host = globalThis) {
   let session = null, ready = false, events = false, lastStart = null;
   let queue = Promise.resolve(), polling = false, timer;
   const snapshots = new Map();
+  const features = {};
   const supports = (name, version) => {
     try { return !!Office.context.requirements.isSetSupported(name, version); }
     catch { return false; }
@@ -128,7 +280,7 @@ export function createWordBridge(view, host = globalThis) {
       else await Word.run(task);
     }).catch(error => {
       console.warn("Word 操作未完成", error?.code ?? error?.name);
-      view.message("操作未完成。请把光标放在可编辑正文的作答末尾再试，必要时点击「清理残留提示」。", true);
+      view.message("操作未完成。请把光标放在可编辑正文的作答末尾再试，必要时点击「一键清理」。", true);
     });
     return queue;
   }
@@ -157,7 +309,7 @@ export function createWordBridge(view, host = globalThis) {
       await context.sync();
       throw error;
     }
-    session = { ...startPractice(entry), anchor, bracket, painted: new Map() };
+    session = { ...startPractice(entry), anchor, bracket, painted: new Map(), features };
     view.practice({ term: entry.term, hintCount: 0 });
   }
 
@@ -212,10 +364,16 @@ export function createWordBridge(view, host = globalThis) {
 
   async function execute(context, action) {
     if (action === "cancel" || action === "clean") {
-      const count = await clearHints(context);
+      const hints = await clearHints(context);
       await finish(context);
       view.practice(null);
-      view.message(action === "cancel" ? "已取消默写，作答文字保留。" : "已清理 " + count + " 处灰色提示。");
+      if (action === "clean") {
+        const { text, warning } = await cleanForSharing(context, features, hints);
+        view.message(text, warning);
+        return;
+      }
+      const summary = "已取消默写，作答文字保留。";
+      view.message(summary + (hints.kept ? "已保留手动编辑过的提示内容，请核对。" : ""), !!hints.kept);
       return;
     }
     if (!session) {
@@ -254,7 +412,7 @@ export function createWordBridge(view, host = globalThis) {
       const { definition, term, hintCount } = session;
       await finish(context);
       view.practice(null, { term, definition, hintCount, result });
-      if (!complete) view.message("部分文字无法在 Word 中准确定位，已跳过这些标色。请查看对照结果。", true);
+      if (!complete) view.message("部分文字无法准确定位或保留原色，已跳过这些标色。请查看对照结果。", true);
     }
   }
 
@@ -263,7 +421,15 @@ export function createWordBridge(view, host = globalThis) {
       view.message("请先在支持此加载项的 Word 文档中打开默写助手。", true);
       return Promise.resolve();
     }
-    return enqueue(context => execute(context, action));
+    return enqueue(async context => {
+      if (action !== "clean") return execute(context, action);
+      try {
+        await execute(context, action);
+      } catch (error) {
+        console.warn("发送前清理未完成", error?.code ?? error?.name);
+        view.message("清理未完成。请检查文档是否只读、控件是否锁定，然后重试一键清理。", true);
+      }
+    });
   }
 
   function poll() {
@@ -272,7 +438,12 @@ export function createWordBridge(view, host = globalThis) {
     enqueue(context => observe(context, "poll")).finally(() => { polling = false; });
   }
 
-  async function connect() {
+  let initializing;
+  function connect() {
+    return initializing ??= initialize();
+  }
+
+  async function initialize() {
     if (!Office?.onReady) return view.connection("offline", "请在 Word 中打开加载项。");
     const info = await Office.onReady();
     Word = host.Word;
@@ -280,16 +451,23 @@ export function createWordBridge(view, host = globalThis) {
     if (!supports("WordApi", "1.3")) {
       return view.connection("offline", "当前 Word 缺少 WordApi 1.3，请更新 Word 后再练习。");
     }
+    features.tracking = supports("WordApi", "1.4");
+    features.desktopColors = supports("WordApiDesktop", "1.3");
+    features.revisions = supports("WordApi", "1.6");
     let shortcuts = supports("SharedRuntime", "1.1") && supports("KeyboardShortcuts", "1.1")
       && !!Office.actions?.associate;
     if (shortcuts) {
       try {
         for (const [id, action] of Object.entries(actions)) {
-          Office.actions.associate(id, () => command(action));
+          // 快捷键可在面板关闭时启动共享运行时。先等基线初始化，避免吞掉首次按键。
+          Office.actions.associate(id, async () => {
+            await initializing;
+            return command(action);
+          });
         }
       } catch { shortcuts = false; }
     }
-    if (supports("WordApi", "1.6")) {
+    if (features.revisions) {
       try {
         await Word.run(async context => {
           const onChange = event => {
@@ -312,8 +490,9 @@ export function createWordBridge(view, host = globalThis) {
       timer = host.setInterval(poll, 400);
     }
     ready = true;
-    view.connection(events ? "ready" : "poll",
-      shortcuts ? "" : "当前 Word 不支持自定义快捷键，请使用面板按钮。");
+    const warnings = [];
+    if (!shortcuts) warnings.push("当前 Word 不支持自定义快捷键，请使用面板按钮。");
+    view.connection(events ? "ready" : "poll", warnings.join(""));
   }
 
   return { connect, command, settingsChanged: () => session && enqueue(ctx => refresh(ctx, true)),

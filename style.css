@@ -71,7 +71,9 @@ main { padding:18px 18px 26px }
 .shortcuts>div+div,.setting+.setting,.entry+.entry { border-top:1px solid var(--line) }
 .shortcuts span { margin-right:auto }
 kbd { background:var(--key); border:1px solid var(--line); box-shadow:0 1px var(--line); border-radius:5px; padding:1px 6px; font:500 12px/1.55 -apple-system,"Segoe UI",sans-serif; min-width:24px; text-align:center }
-button.cleanup { margin:18px auto 0; display:flex; color:var(--muted) }
+.share-cleanup h3 { margin:18px 0 4px }
+.share-cleanup p { margin:0 0 10px; font-size:13px }
+#clean { color:var(--accent); background:var(--wash) }
 .score { font-size:19px; color:var(--muted); font-variant-numeric:tabular-nums }
 .score strong { font-size:40px; color:var(--accent); line-height:1.15 }
 #solution { white-space:pre-wrap; font-size:16px; color:var(--ink); line-height:1.75 }

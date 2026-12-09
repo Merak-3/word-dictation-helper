@@ -4,6 +4,8 @@ import { createWordBridge } from "../js/word.js";
 import { defaults, makeEntry } from "../js/library.js";
 import { wordHost } from "./support/word-host.js";
 
+const marks = state => state.controls.filter(control => control.tag?.startsWith("dictation-mark-"));
+
 async function setup(options) {
   const model = wordHost(options);
   const settings = { ...defaults };
@@ -12,7 +14,7 @@ async function setup(options) {
     entries: () => [makeEntry("apple", "One apple a day keeps the doctor away"), makeEntry("春天", "春风")],
     connection(state, text) { this.connected = state; this.warning = text; },
     practice(current, results) { this.current = current; this.results = results; },
-    message(text) { this.notice = text; }
+    message(text, warning = false) { this.notice = text; this.warningShown = warning; }
   };
   const bridge = createWordBridge(view, model.host);
   await bridge.connect();
@@ -37,7 +39,8 @@ test("模拟 Word 跨行验收，提示不进入答案，交卷只染当前作�
   assert.equal(state.controls.length, 1);
   await type(" ");
   for (const char of "apple") await type(char);
-  assert.equal(state.controls.length, 0);
+  assert.deepEqual(state.controls.map(c => c.tag), ["dictation-mark-hint"]);
+  assert.equal(state.controls[0].appearance, "Hidden");
   assert.ok(state.text.endsWith("One apple"));
   assert.deepEqual(state.colors.slice(-5), Array(5).fill(defaults.hintedColor));
   await type(" a night the doctor away");
@@ -171,4 +174,322 @@ test("不支持快捷键可通过按钮操作，不支持 Word 时报告状态",
   assert.ok(state.text.endsWith("O…"));
   await createWordBridge(view, {}).connect();
   assert.equal(view.connected, "offline");
+});
+
+test("一键清理跨已交卷和正在练习的段落，保留正文、同色原文、格式、普通控件和用户书签", async () => {
+  const { state, type, bridge, view, settings } = await setup({ initial: "保留红字和橙字\r" });
+  state.colors[0] = settings.errorColor;
+  state.colors[1] = settings.hintedColor;
+  const custom = { start: 0, end: 2, tag: "custom" };
+  state.controls.push(custom);
+  state.bookmarks.set("_DHv1_user", { start: 0, end: 2 });
+  await type("apple（");
+  await type("\rOne ");
+  await bridge.command("hint");
+  await type("apple");
+  await type(" a night the doctor away");
+  const pos = state.text.indexOf("night");
+  state.colors.fill("#135792", pos, pos + 5);
+  Object.assign(state.attributes[pos], { bold: true, italic: true, underline: true, fontSize: 16 });
+  await bridge.command("submit");
+  assert.equal(state.colors[pos], settings.errorColor);
+  assert.deepEqual(marks(state).map(c => c.tag), ["dictation-mark-hint", "dictation-mark-error"]);
+  await type("\r春天（");
+  await bridge.command("hint");
+  const expectedText = state.text.slice(0, -1);
+  await bridge.command("clean");
+  assert.equal(view.current, null);
+  assert.equal(state.text, expectedText);
+  assert.deepEqual(state.colors.slice(0, 2), [settings.errorColor, settings.hintedColor]);
+  assert.equal(state.colors[state.text.indexOf("One apple") + 4], "#000000");
+  assert.deepEqual(state.colors.slice(pos, pos + 5), Array(5).fill("#135792"));
+  for (const property of ["bold", "italic", "underline"]) assert.ok(state.attributes[pos][property]);
+  assert.equal(state.attributes[pos].fontSize, 16);
+  assert.deepEqual(state.controls, [custom]);
+  assert.deepEqual([...state.bookmarks.keys()], ["_DHv1_user"]);
+  assert.match(view.notice, /已清除 1 处提示字、2 处标记/);
+  assert.equal(state.tracked.size, 0);
+  const colors = state.colors.slice();
+  await bridge.command("clean");
+  assert.deepEqual(state.colors, colors);
+  assert.equal(state.text, expectedText);
+  assert.match(view.notice, /没有需要清理的内容/);
+});
+
+test("重开后无需会话和原有设置，词条移位仍按控件还原，错误色覆盖提示色后恢复首次原色", async () => {
+  const { state, type, bridge, host, view, settings, replace } = await setup();
+  settings.hintedColor = "#aa22ff";
+  settings.errorColor = "#990011";
+  await type("apple(");
+  await bridge.command("hint");
+  await type("wrong ");
+  assert.equal(state.colors[6], settings.hintedColor);
+  await bridge.command("submit");
+  assert.equal(state.colors[6], settings.errorColor);
+  assert.equal(marks(state).length, 1);
+  assert.equal(marks(state)[0].tag, "dictation-mark-error");
+  settings.errorColor = "#eeee22";
+  replace(0, 0, "wrong\r");
+  state.colors.fill("#990011", 0, 5);
+  const reopened = createWordBridge(view, host);
+  await reopened.connect();
+  await state.commands.DictationCancel();
+  assert.equal(state.text, "wrong\rapple(wrong ");
+  assert.equal(state.colors[0], "#990011");
+  assert.equal(state.colors[12], "#000000");
+  assert.equal(marks(state).length, 0);
+  assert.match(view.notice, /已清除 1 处标记/);
+});
+
+test("一键清理保留后来单字和整词的手动颜色，并处理多写词", async () => {
+  const { state, type, bridge, view } = await setup();
+  await type("apple(");
+  await type("One pear a day keeps the doctor very away");
+  await bridge.command("submit");
+  assert.equal(marks(state).length, 2);
+  const wrong = state.text.indexOf("pear"), extra = state.text.indexOf("very");
+  state.colors[wrong + 1] = "#258186";
+  state.colors.fill("#002211", extra, extra + 4);
+  await bridge.command("clean");
+  assert.deepEqual(state.colors.slice(wrong, wrong + 4), ["#000000", "#258186", "#000000", "#000000"]);
+  assert.deepEqual(state.colors.slice(extra, extra + 4), Array(4).fill("#002211"));
+  assert.equal(marks(state).length, 0);
+  assert.match(view.notice, /手动改动/);
+});
+
+test("恢复 Word 自动色和主题色明暗值，保留相邻的中文标色范围", async () => {
+  const { state, type, bridge } = await setup();
+  await type("春天（");
+  await type("夏雨");
+  state.attributes[3].auto = true;
+  Object.assign(state.attributes[4], { theme: "Accent5", tint: -0.35 });
+  state.colors[4] = "#4080bc";
+  await bridge.command("submit");
+  assert.equal(marks(state).length, 2);
+  assert.equal(state.attributes[3].auto, false);
+  await bridge.command("clean");
+  assert.equal(state.attributes[3].auto, true);
+  assert.equal(state.attributes[4].theme, "Accent5");
+  assert.equal(state.attributes[4].tint, -0.35);
+  assert.equal(marks(state).length, 0);
+});
+
+test("开着修订或有历史修订时告知用户，既不关闭修订也不处理历史", async () => {
+  const { state, type, bridge, view } = await setup();
+  state.tracking = "TrackMineOnly";
+  await type("apple(");
+  await bridge.command("hint");
+  await bridge.command("clean");
+  assert.equal(state.tracking, "TrackMineOnly");
+  assert.equal(view.warningShown, true);
+  assert.match(view.notice, /审阅/);
+  state.tracking = "Off";
+  state.revisions.push({ type: "Deleted", text: "别人的修改" });
+  await bridge.command("clean");
+  assert.equal(state.revisions.length, 1);
+  assert.equal(view.warningShown, true);
+});
+
+test("受保护时不丢失标色记录，解除保护后可重试", async () => {
+  const { state, type, bridge, view } = await setup();
+  await type("apple（");
+  await type("wrong");
+  await bridge.command("submit");
+  state.failColor = true;
+  await bridge.command("clean");
+  assert.equal(marks(state).length, 1);
+  assert.equal(view.warningShown, true);
+  assert.match(view.notice, /未完成/);
+  state.failColor = false;
+  await bridge.command("clean");
+  assert.equal(marks(state).length, 0);
+  assert.equal(state.colors.at(-1), "#000000");
+});
+
+test("逐字打出的错词在提示、交卷改色与还原后都不遗留半截标记", async () => {
+  const { state, type, bridge, settings } = await setup();
+  await type("apple（");
+  await bridge.command("hint");
+  for (const c of "wrong") await type(c);
+  assert.deepEqual(state.colors.slice(-5), Array(5).fill(settings.hintedColor));
+  await bridge.command("submit");
+  assert.deepEqual(state.colors.slice(-5), Array(5).fill(settings.errorColor));
+  assert.equal(marks(state).length, 1);
+  await bridge.command("clean");
+  assert.equal(marks(state).length, 0);
+  assert.deepEqual(state.colors.slice(-5), Array(5).fill("#000000"));
+});
+
+test("误在提示内部键入正文时解除控件但不删字，提示用户核对", async () => {
+  const { state, type, bridge, view, replace } = await setup();
+  await type("apple（");
+  await bridge.command("hint");
+  replace(state.caret + 1, state.caret + 1, "保留这段话");
+  const before = state.text;
+  await bridge.command("clean");
+  assert.equal(state.text, before);
+  assert.ok(state.text.includes("保留这段话"));
+  assert.equal(state.controls.length, 0);
+  assert.equal(view.warningShown, true);
+  assert.match(view.notice, /手动编辑/);
+});
+
+test("混合原色、原文已有错误色和旧版无记录标色不做猜测性改动", async () => {
+  const { state, type, bridge, view, settings } = await setup({ initial: "旧版\r" });
+  state.colors.fill(settings.hintedColor, 0, 2);
+  await type("apple（");
+  await type("pear orange");
+  state.colors[state.text.indexOf("pear")] = "#113355";
+  state.colors.fill(settings.errorColor, state.text.indexOf("orange"));
+  const original = state.colors.slice();
+  await bridge.command("submit");
+  assert.deepEqual(state.colors, original);
+  await bridge.command("clean");
+  assert.deepEqual(state.colors, original);
+  assert.equal(marks(state).length, 0);
+  assert.match(view.notice, /旧版/);
+});
+
+test("仅支持 WordApi 1.3 也能标色和一起清理错误色与灰字", async () => {
+  const { state, type, bridge, view } = await setup({ events: false, tracking: false, desktopColors: false });
+  await type("apple(");
+  await type("error");
+  await bridge.command("submit");
+  assert.equal(view.results.result.correct, 0);
+  assert.equal(state.colors.at(-1), defaults.errorColor);
+  await type(" apple(");
+  await bridge.command("hint");
+  await bridge.command("clean");
+  assert.equal(state.controls.length, 0);
+  assert.ok(state.colors.every(color => color === "#000000"));
+  assert.equal(view.warningShown, false);
+  bridge.stopPolling();
+});
+
+test("兼容无标题的旧版灰字控件，普通灰字不受影响", async () => {
+  const { state, type, bridge } = await setup();
+  await type("普通灰字\r春天（");
+  state.colors.fill(defaults.hintColor, 0, 4);
+  await bridge.command("hint");
+  delete state.controls[0].title;
+  await bridge.command("clean");
+  assert.equal(state.text, "普通灰字\r春天（");
+  assert.deepEqual(state.colors.slice(0, 4), Array(4).fill(defaults.hintColor));
+  assert.equal(state.controls.length, 0);
+});
+
+test("只有 WordApi 1.4 时普通原色仍可跨会话恢复", async () => {
+  const { state, bridge, type, view } = await setup({ events: false, desktopColors: false });
+  await type("apple(");
+  await type("wrong");
+  state.colors.fill("#123456", 6);
+  await bridge.command("submit");
+  assert.equal(state.colors[6], defaults.errorColor);
+  await bridge.command("clean");
+  assert.deepEqual(state.colors.slice(6), Array(5).fill("#123456"));
+  assert.equal(view.warningShown, false);
+  bridge.stopPolling();
+});
+
+test("交卷后按 X 清理 keep，恢复蓝色和粗体，再按一次给出空状态", async () => {
+  const { type, state, commands, view } = await setup();
+  await type("apple（");
+  await type("One apple a day, keep the doctor away");
+  const before = state.text, pos = before.indexOf("keep");
+  state.colors.fill("#0000ff", pos, pos + 4);
+  state.attributes[pos].bold = true;
+  await commands.DictationSubmit();
+  assert.equal(view.current, null);
+  assert.deepEqual(state.controls.map(c => [c.tag, c.appearance, c.text]),
+    [["dictation-mark-error", "Hidden", "keep"]]);
+  assert.deepEqual(state.colors.slice(pos, pos + 4), Array(4).fill(defaults.errorColor));
+  await commands.DictationCancel();
+  assert.equal(state.text, before);
+  assert.equal(state.controls.length, 0);
+  assert.deepEqual(state.colors.slice(pos, pos + 4), Array(4).fill("#0000ff"));
+  assert.equal(state.attributes[pos].bold, true);
+  assert.match(view.notice, /已清除 1 处标记/);
+  await commands.DictationCancel();
+  assert.match(view.notice, /^没有需要清理的内容/);
+  assert.equal(view.warningShown, false);
+});
+
+test("面板关闭后快捷键启动共享运行时，首次按键会等到初始化完成再清理", async () => {
+  const { type, state, host, bridge, view } = await setup();
+  await type("apple（");
+  await type("wrong");
+  await bridge.command("submit");
+  let pending;
+  host.Office.actions.associate = (id, callback) => {
+    if (id === "DictationCancel") pending = callback();
+  };
+  const background = createWordBridge(view, host);
+  await background.connect();
+  await pending;
+  assert.equal(state.controls.length, 0);
+  assert.equal(state.text, "apple（wrong");
+  assert.equal(state.colors.at(-1), "#000000");
+  assert.match(view.notice, /已清除 1 处标记/);
+});
+
+test("原色记录损坏时保留文字和控件，避免猜测原色", async () => {
+  const { type, state, bridge, view } = await setup();
+  await type("apple（");
+  await type("wrong");
+  await bridge.command("submit");
+  state.controls[0].title = "my title";
+  await bridge.command("clean");
+  assert.equal(state.text, "apple（wrong");
+  assert.equal(state.colors.at(-1), defaults.errorColor);
+  assert.equal(state.controls.length, 1);
+  assert.equal(view.warningShown, true);
+  assert.match(view.notice, /缺少有效的原色记录/);
+});
+
+test("标色不会把已有的用户控件嵌套起来", async () => {
+  const { type, state, bridge, view } = await setup();
+  await type("apple（");
+  await type("wrong");
+  const custom = { start: 6, end: 11, tag: "user" };
+  state.controls.push(custom);
+  await bridge.command("submit");
+  assert.match(view.notice, /跳过/);
+  await bridge.command("clean");
+  assert.deepEqual(state.controls, [custom]);
+  assert.equal(state.text, "apple（wrong");
+  assert.ok(state.colors.every(color => color === "#000000"));
+});
+
+test("提示色和错误色相同时，交卷仍只留下一个错误标记并能还原", async () => {
+  const { type, state, bridge, settings } = await setup();
+  settings.hintedColor = settings.errorColor;
+  await type("apple（");
+  await bridge.command("hint");
+  await type("wrong");
+  assert.deepEqual(marks(state).map(c => c.tag), ["dictation-mark-hint"]);
+  await bridge.command("submit");
+  assert.deepEqual(marks(state).map(c => c.tag), ["dictation-mark-error"]);
+  await bridge.command("clean");
+  assert.equal(state.controls.length, 0);
+  assert.ok(state.colors.every(color => color === "#000000"));
+});
+
+test("不支持自动色的客户端保留控件并提示，可回桌面版重试", async () => {
+  const { host, state, type, bridge, view } = await setup();
+  await type("apple（");
+  await type("wrong");
+  state.attributes[6].auto = true;
+  await bridge.command("submit");
+  const limited = { ...host, Office: { ...host.Office, context: { ...host.Office.context,
+    requirements: { isSetSupported: name => name !== "WordApiDesktop" }
+  } } };
+  const other = createWordBridge(view, limited);
+  await other.connect();
+  await other.command("clean");
+  assert.equal(state.controls.length, 1);
+  assert.equal(view.warningShown, true);
+  assert.match(view.notice, /桌面 Word/);
+  await bridge.command("clean");
+  assert.equal(state.controls.length, 0);
+  assert.equal(state.attributes[6].auto, true);
 });

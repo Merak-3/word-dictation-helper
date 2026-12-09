@@ -1,6 +1,6 @@
 import { termKey } from "./practice.js";
 import { defaults, makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js";
-import { createWordBridge } from "./word.js";
+import { createWordBridge } from "./word.js?v=2";
 import { download } from "./download.js";
 
 const $ = id => document.getElementById(id);
@@ -109,7 +109,18 @@ function connection(state, warning) {
 const word = createWordBridge({
   entries: () => data.entries, settings: () => data.settings, connection, practice, message
 });
-for (const action of ["hint", "submit", "cancel", "clean"]) $(action).onclick = () => word.command(action);
+for (const action of ["hint", "submit", "cancel"]) $(action).onclick = () => word.command(action);
+$("clean").onclick = async () => {
+  const button = $("clean");
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  message("正在清理当前文档…");
+  try { await word.command("clean"); }
+  finally {
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+  }
+};
 $("again").onclick = () => practice(null);
 
 function resetLibraryViews() {

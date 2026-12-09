@@ -75,7 +75,21 @@
 | --- | --- | --- | --- |
 | 提示 | Control + Option + H | Ctrl + Alt + H | 提示 |
 | 交卷 | Control + Option + J | Ctrl + Alt + J | 交卷 |
-| 取消并清理 | Control + Option + X | Ctrl + Alt + X | 取消本次 |
+| 一键清理整篇文档 | Control + Option + X | Ctrl + Alt + X | 一键清理 |
+
+### 发送前一键清理
+
+1. 在要发送的文档中点 **默写助手 → 练习 → 一键清理**，或在 Word 正文按 **Control + Option + X**。无需选中文字。交卷后也能使用。面板关闭时，快捷键会在后台执行，重新打开面板即可查看结果。
+2. 这会结束当前练习，删除整篇文档中残留的灰色提示，清除所有轮次的提示色和错误色，并移除插件用于标记的隐藏内容控件。例如，原来是蓝色粗体的 `keep` 被标成红色后，清理会恢复蓝色粗体。正文、换行、字号、斜体和原本就有的同色文字都会保留。
+3. 查看面板顶部的结果，例如「已清除 1 处提示字、2 处标记」。确认后按 **⌘ S** 保存再发送。想保留带标色的练习记录，可以先另存副本，在副本中清理。
+
+「取消本次」只结束当前练习并清掉灰字。需要去掉已交卷的标色时，请用「一键清理」。
+
+**需要手动检查的情况**
+
+- 早期版本只改了字体颜色，没有留下原色记录。为保护手工设置的同色文字，插件不会根据颜色猜测哪些是旧标记。这些旧版标色需要手动恢复，旧版灰字仍可清理。
+- 如果后来手动改了某个已标记词的颜色，清理会保留新颜色。如果在新版灰字控件里面输入了文字，插件会解除这个控件并保留内容，提醒你核对。
+- 如果开启过「修订」，请在「审阅」中检查相关记录。插件不会关闭修订、自动接受或拒绝修改，也不会删除批注、其他书签或云端版本历史。仅切换到「无标记」视图不能删除修订。[微软的修订处理说明](https://support.microsoft.com/en-us/word/accept-or-reject-tracked-changes-in-word)
 
 ### 练习规则
 
@@ -131,20 +145,25 @@ public administration,"The study of government, policy and public services"
 
 **快捷键没有反应**
 
-先点正文，检查是否按了 Control 而非 ⌘。遇到冲突对话框，选择「默写助手」对应的 Hint、Submit 或 Cancel。此前选错时，在 Word 顶部搜索框查找 **Reset Office Add-in Shortcut Preferences**，有的版本写作 **Reset Office Add-ins shortcut preferences**。执行后再按快捷键并重新选择。若搜不到，可从「自定义功能区」的所有命令中查找。系统辅助功能、其他加载项或自定义按键也可能占用组合，可直接使用面板按钮。[微软快捷键和冲突处理说明](https://learn.microsoft.com/en-us/office/dev/add-ins/design/keyboard-shortcuts)
+先点正文，检查是否按了 Control 而非 ⌘。遇到冲突对话框，选择「默写助手」对应的 Hint、Submit 或 Cancel。清理键沿用原来的 Cancel 名称。此前选错时，在 Word 顶部搜索框查找 **Reset Office Add-in Shortcut Preferences**，有的版本写作 **Reset Office Add-ins shortcut preferences**。执行后再按快捷键并重新选择。若搜不到，可从「自定义功能区」的所有命令中查找。系统辅助功能、其他加载项或自定义按键也可能占用组合，可直接使用面板按钮。[微软快捷键和冲突处理说明](https://learn.microsoft.com/en-us/office/dev/add-ins/design/keyboard-shortcuts)
 
 **更新后仍显示旧版**
 
 先导出 JSON 并确认文件可用。尝试彻底退出 Word 再打开。如果还没有更新，在任务窗格右上角的菜单中找 **Clear Web Cache（清除 Web 缓存）**，清除后重启并检查词库。此操作可能影响网页存储，必要时从备份恢复。没有这个选项时请参考[微软的 Mac 缓存说明](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/clear-cache#clear-the-office-cache-on-mac)，不要随意删掉其他加载项。
 
-**正文里还有灰字**
+**清理后还有颜色，或交卷后按 X 没反应**
 
-在原文档重新打开插件，点「练习 → 清理文档中残留的提示」。该按钮会结束当前练习，并删除当前文档里所有标记为 `dictation-hint` 的内容控件及其灰字。普通灰色文字或别的控件会保留。分享或打印前可再检查一次。
+先点「练习 → 一键清理」，看面板顶部的结果。可以用示例词条 `apple（`，输入 `One apple a day, keep the doctor away`，交卷让 `keep` 变红。关掉面板，点击正文并按 **Control + Option + X**。重新打开面板应显示已清除 1 处标记，`keep` 恢复原色。再次清理会显示「没有需要清理的内容」。
+
+- 如果仍显示旧版「清理文档中残留的提示」，请按上面的更新步骤重开 Word。
+- 如果报告没有标记，文字仍有颜色，可能是原文配色、手动改色或旧版本的标色。请只选中确认要恢复的文字，在 Word「开始 → 字体颜色」里选择原色。
+- 如果提示未完成，请检查文档是否可编辑、控件是否锁定，解除限制后重试。自动色或主题色需要支持相应接口的桌面版 Word。
 
 ## 实现说明
 
 - 插件为静态 HTML、CSS 和原生 JavaScript 模块。加载项专用 XML 清单启用 SharedRuntime 1.1 和 KeyboardShortcuts 1.1。任务窗格、功能文件和长生命周期运行时按[微软的共享运行时要求](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/configure-your-add-in-to-use-a-shared-runtime)共用 `taskpane.html`。快捷键由 `ExtendedOverrides` 加载 `shortcuts.json`。微软的自定义组合键指南未将 Return 列入可用主键，所以交卷选用 J，避开 Tab。
 - `js/word.js` 负责所有 Office 调用。优先用 WordApi 1.6 的段落变更与新增事件，不支持或注册失败时用选区变化和 400 毫秒轮询比较段落内容。跨行作答通过 Word 跟踪范围定位。为防止误改同名文字，标色前在答案范围内核对字符位置。超过 Word 单次查找上限的超长词或无法准确定位的内容会跳过标色，并在交卷时提示。
+- `js/marks.js` 编码与校验原色、标记色和灰字校验值。标色使用[隐藏外观的内容控件](https://learn.microsoft.com/en-us/javascript/api/word/word.contentcontrol)，标签为 `dictation-mark-hint` 或 `dictation-mark-error`，标题只记录颜色。清理时仅还原仍为标记色的范围，确认成功后用 `delete(true)` 解除控件并保留正文。支持 WordApiDesktop 1.3 时还会记录自动色和主题色明暗信息。无法可靠读取单一原色时跳过标色。
 - `js/practice.js` 按词级最长公共子序列对齐。相邻未匹配部分先配对为错词，余下分别为漏写或多写。得分为正确单位数除以释义总单位数。多写内容单独列出。第一版在每条词条的 `history` 里预留练习记录字段，尚未启用累计与排序。
 - `js/library.js` 在本机 WebView 的 `localStorage` 保存词库与设置，不把它们发到网站。读取失败时保护旧数据，写入失败时提示导出。灰字在清理前是 Word 文档内容的一部分，保存文档时可能一并保存。个人备份请放在仓库之外。
 - 开发者可用 Node.js 24 在项目根目录运行 `node --test`。GitHub Actions 在推送和拉取请求时自动测试。网站不需要编译。模拟测试覆盖正文事件、光标、提示、标色和清理，实际 Mac 快捷键、输入法和 Word 原生控件行为仍需在目标版本按第四步确认。
