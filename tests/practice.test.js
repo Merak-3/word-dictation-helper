@@ -47,10 +47,10 @@ test("CJK 按字分词，混排、扩展汉字、组合音标和换行均保留�
   assert.equal(compare("École", "e\u0301COLE").correct, 1);
 });
 
-test("修正后的第 3 条，换行输入 One，两次提示 a… → apple，自行输入后清除并标记", () => {
+test("换行输入 One 和空格，两次提示 a → apple，自行输入后清除并标记", () => {
   const session = startPractice(apple);
-  const first = nextHint(session, "\rOne");
-  assert.deepEqual(first, { index: 1, level: 1, text: "a…" });
+  const first = nextHint(session, "\rOne ");
+  assert.deepEqual(first, { index: 1, level: 1, text: "a" });
   recordHint(session, first);
   assert.equal(hintPassed(session, "\rOne "), false);
   const second = nextHint(session, "\rOne ");
@@ -59,7 +59,7 @@ test("修正后的第 3 条，换行输入 One，两次提示 a… → apple，�
   assert.equal(hintPassed(session, "\rOne apple"), true);
   assert.equal(session.hintCount, 2);
   assert.deepEqual([...colorPlan(session, tokenize("\rOne apple"), defaults)], [[1, defaults.hintedColor]]);
-  assert.equal(nextHint(session, "\rOne apple").text, "a…");
+  assert.equal(nextHint(session, "\rOne apple").text, "a");
   assert.equal(nextHint(session, apple.definition), null);
 });
 
@@ -69,7 +69,8 @@ test("中文只有整字提示，组合字符按完整首字母提示", () => {
   assert.equal(first.text, "天");
   recordHint(session, first);
   assert.deepEqual(nextHint(session, "今"), first);
-  assert.equal(hintText(tokenize("e\u0301cole")[0], 1), "e\u0301…");
+  assert.equal(hintText(tokenize("e\u0301cole")[0], 1), "e\u0301");
+  assert.equal(hintText(tokenize("keeps")[0], 1), "k");
   assert.equal(hintText(tokenize("keeps")[0], 2), "keeps");
 });
 

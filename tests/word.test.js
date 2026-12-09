@@ -27,8 +27,8 @@ test("模拟 Word 跨行验收，提示不进入答案，交卷只染当前作�
   assert.deepEqual(view.current, { term: "apple", hintCount: 0 });
   await type("\rOne");
   await commands.DictationHint();
-  assert.ok(state.text.endsWith("Onea…"));
-  assert.equal(state.caret, state.text.length - 2);
+  assert.ok(state.text.endsWith("Onea"));
+  assert.equal(state.caret, state.text.length - 1);
   assert.equal(state.controls[0].appearance, "Hidden");
   assert.equal(state.controls[0].tag, "dictation-hint");
   assert.equal(state.colors.at(-1), defaults.hintColor);
@@ -171,7 +171,7 @@ test("不支持快捷键可通过按钮操作，不支持 Word 时报告状态",
   assert.deepEqual(state.commands, {});
   await type("apple(");
   await bridge.command("hint");
-  assert.ok(state.text.endsWith("O…"));
+  assert.equal(state.text, "apple(O");
   await createWordBridge(view, {}).connect();
   assert.equal(view.connected, "offline");
 });
@@ -324,6 +324,8 @@ test("误在提示内部键入正文时解除控件但不删字，提示用户�
   const { state, type, bridge, view, replace } = await setup();
   await type("apple（");
   await bridge.command("hint");
+  await bridge.command("hint"); // 整词提示才有可供插入的内部位置。
+  assert.equal(state.text.slice(state.caret), "One");
   replace(state.caret + 1, state.caret + 1, "保留这段话");
   const before = state.text;
   await bridge.command("clean");

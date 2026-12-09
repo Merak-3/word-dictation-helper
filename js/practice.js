@@ -53,7 +53,7 @@ export function tokenize(text, punctuationCounts = false) {
 
 export function hintText(token, level) {
   if (token.cjk || level >= 2) return token.text;
-  return token.text.match(/^.\p{M}*/u)[0] + "…";
+  return token.text.match(/^.\p{M}*/u)[0];
 }
 
 export function startPractice(entry) {
