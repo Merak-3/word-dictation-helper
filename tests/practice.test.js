@@ -13,6 +13,7 @@ const words = (text, punctuation) => tokenize(text, punctuation).map(token => to
 const letters = { ...defaults, hintMode: "letterByLetter" };
 const continuous = { ...letters, autoHintAfterSpace: true };
 const whole = { ...defaults, hintMode: "wholeWord" };
+const wholeAuto = { ...whole, autoHintAfterSpace: true };
 const person = { term: "deputy", definition: "A person directly subordinate to the head…" };
 
 test("匹配最长词条，要求行首、空白或标点和紧邻的左括号", () => {
@@ -113,6 +114,73 @@ test("选择整个词时首次与重复提示均为整词，中文两种方式�
   const chinese = startPractice({ term: "季节", definition: "春天" });
   assert.equal(nextHint(chinese, "春", settings).text, "天");
   assert.equal(nextHint(chinese, "春", defaults).text, "天");
+});
+
+test("整词接续只由手动提示启动，输入中撤下灰字，拼对后等空格或换行", () => {
+  const session = startPractice(apple);
+  const start = "One apple a day ";
+  assert.equal(followHint(session, start, wholeAuto), null);
+  recordHint(session, nextHint(session, start, whole));
+  assert.equal(followHint(session, start + "keeps ", wholeAuto), null);
+  recordHint(session, nextHint(session, start, wholeAuto));
+  assert.equal(followHint(session, start, wholeAuto).text, "keeps");
+  for (const typed of ["K", "Ke", "Keeps", "Keeps,"]) {
+    const waiting = followHint(session, start + typed, wholeAuto);
+    assert.ok(waiting);
+    assert.equal(waiting.text, undefined);
+    session.following = waiting;
+  }
+  for (const space of [" ", "\r", "\u00a0"]) {
+    const next = followHint(session, start + "Keeps," + space, wholeAuto);
+    assert.equal(next.text, "the");
+    assert.equal(next.index, 5);
+  }
+  assert.equal(followHint(session, start + "Keeps, ", whole), null);
+  assert.equal(followHint(session, start + "Keeps, ", continuous), null);
+  assert.equal(followHint(session, start + "Keeps", wholeAuto), null);
+});
+
+test("整词接续用精确拼写验证对齐词，漏词、多词和合并输入不改变提示位置", () => {
+  for (const before of ["apple a day ", "One extra apple a day "]) {
+    const session = startPractice(apple);
+    recordHint(session, nextHint(session, before, wholeAuto));
+    assert.equal(session.visibleHint.text, "keeps");
+    const next = followHint(session, before + "keeps ", wholeAuto);
+    assert.equal(next.text, "the");
+    assert.equal(next.index, 5);
+    assert.equal(next.actualIndex, tokenize(before).length + 1);
+    assert.equal(followHint(session, before + "keeps the ", wholeAuto).text, "doctor");
+    for (const typed of ["ka", "keep ", "keept ", "the ", "keeps tha ", "keeps the doctor away "]) {
+      assert.equal(followHint(session, before + typed, wholeAuto), null, typed);
+    }
+    recordHint(session, next, true);
+    assert.equal(followHint(session, before + "keeps the ", wholeAuto).text, "doctor");
+    assert.equal(session.hintCount, 1);
+  }
+});
+
+test("整词接续遵守标点开关，支持词内撇号和连字符", () => {
+  const settings = { ...wholeAuto, punctuationCounts: true };
+  const session = startPractice({ definition: "Don't well-known, away" });
+  recordHint(session, nextHint(session, "", settings));
+  assert.ok(followHint(session, "don'", settings));
+  recordHint(session, followHint(session, "don't ", settings), true);
+  assert.ok(followHint(session, "don't well-", settings));
+  assert.equal(followHint(session, "don't well-known ", settings), null);
+  assert.equal(followHint(session, "don't well-known, ", settings).text, "away");
+});
+
+test("整词接续中文打对即给下一个字，打错或到末尾立即停止", () => {
+  const session = startPractice({ definition: "春风又绿" });
+  recordHint(session, nextHint(session, "春", wholeAuto));
+  assert.equal(followHint(session, "春雨", wholeAuto), null);
+  for (const [answer, text] of [["春风", "又"], ["春风又", "绿"]]) {
+    const next = followHint(session, answer, wholeAuto);
+    assert.equal(next.text, text);
+    recordHint(session, next, true);
+  }
+  assert.equal(followHint(session, "春风又绿", wholeAuto), null);
+  assert.equal(session.hintCount, 1);
 });
 
 test("漏掉 A 且把 subordinate 写成 subordinated，三种方式都定位到 to，评分仍严格", () => {

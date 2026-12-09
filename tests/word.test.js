@@ -32,6 +32,215 @@ async function letterPractice(autoHintAfterSpace = false, options) {
   return model;
 }
 
+async function wholePractice(options) {
+  const model = await setup(options);
+  Object.assign(model.settings, { hintMode: "wholeWord", autoHintAfterSpace: true });
+  await model.type("apple（");
+  await model.type(beforeKeeps);
+  assert.equal(hints(model.state).length, 0);
+  await model.bridge.command("hint");
+  assert.equal(hints(model.state)[0].text, "keeps");
+  return model;
+}
+
+for (const markHinted of [true, false]) {
+  test("整词只按一次键连续提示 keeps、the、doctor，交卷按开关标记并能清理 · " + markHinted, async () => {
+    const { state, settings, bridge, view, type, change } = await wholePractice({ inheritHintColor: true });
+    settings.markHinted = markHinted;
+    const start = state.caret;
+    for (const [word, next] of [["keeps", "the"], ["the", "doctor"], ["doctor", "away"]]) {
+      await change(); // 插件自身的段落变化不能重插或计数。
+      assert.equal(hints(state).length, 1);
+      assert.equal(hints(state)[0].text, word);
+      assert.equal(hints(state)[0].font.color, settings.hintColor);
+      for (const letter of word) {
+        await type(letter);
+        assert.equal(hints(state).length, 0);
+        assert.ok(state.colors.slice(start).every(color => color === "#000000"));
+      }
+      await type(" ");
+      assert.equal(state.text.slice(state.caret), next);
+      assert.equal(view.current.hintCount, 1);
+    }
+    await bridge.command("submit");
+    assert.equal(view.results.hintCount, 1);
+    assert.equal(view.results.result.correct, 7);
+    assert.deepEqual(view.results.result.missing, [7]);
+    assert.equal(state.text.slice(start), "keeps the doctor ");
+    assert.deepEqual(marks(state).map(c => c.text), markHinted ? ["keeps", "the", "doctor"] : []);
+    assert.ok(marks(state).every(c => c.font.color === settings.hintedColor));
+    await bridge.command("clean");
+    assert.equal(state.controls.length, 0);
+    assert.ok(state.colors.every(color => color === "#000000"));
+  });
+}
+
+test("整词接续处理标点、合并事件、漏词和已有后文，只标实际显示过的词", async () => {
+  const { state, type, settings, bridge, view } = await setup({ initial: "已有后文" });
+  Object.assign(settings, { hintMode: "wholeWord", autoHintAfterSpace: true });
+  state.caret = 0;
+  await type("apple（");
+  await type("\rapple a day");
+  await bridge.command("hint");
+  await type(" ");
+  assert.equal(state.text.slice(state.caret), "keeps已有后文");
+  await type("keeps,");
+  assert.equal(hints(state).length, 0);
+  await type(" ");
+  assert.equal(hints(state)[0].text, "the");
+  await type("the doctor ");
+  assert.equal(hints(state)[0].text, "away");
+  await type("away ");
+  assert.equal(hints(state).length, 0);
+  await bridge.command("submit");
+  assert.deepEqual(view.results.result.missing, [0]);
+  assert.equal(view.results.hintCount, 1);
+  assert.deepEqual(marks(state).map(c => c.text), ["keeps", "the", "away"]);
+  assert.equal(state.text, "apple（\rapple a day keeps, the doctor away 已有后文");
+});
+
+test("整词打成 tha 后停止，改正和空格不会重启，再按提示键才会接续", async () => {
+  const { state, type, replace, change, view, bridge } = await wholePractice();
+  await type("keeps ");
+  assert.equal(hints(state)[0].text, "the");
+  await type("tha ");
+  assert.equal(hints(state).length, 0);
+  replace(state.caret - 2, state.caret - 1, "e");
+  await change();
+  await type(" ");
+  assert.equal(hints(state).length, 0);
+  await bridge.command("hint");
+  assert.equal(hints(state)[0].text, "doctor");
+  await type("doctor ");
+  assert.equal(hints(state)[0].text, "away");
+  assert.equal(view.current.hintCount, 2);
+});
+
+test("整词中文无需空格，在兼容模式和 Mac 取色降级时连续换字、标色并清理", async t => {
+  t.mock.method(console, "warn", () => {});
+  for (const events of [true, false]) {
+    const { state, type, settings, bridge, view } = await setup({ events, failTextColor: true, inheritHintColor: true });
+    Object.assign(settings, { hintMode: "wholeWord", autoHintAfterSpace: true });
+    await type("春天（");
+    await bridge.command("hint");
+    assert.equal(hints(state)[0].text, "春");
+    await type("春");
+    assert.equal(state.text, "春天（春风");
+    assert.equal(hints(state)[0].text, "风");
+    await type("风");
+    assert.equal(hints(state).length, 0);
+    await bridge.command("submit");
+    assert.equal(view.results.hintCount, 1);
+    assert.deepEqual(marks(state).map(c => c.text), ["春", "风"]);
+    await bridge.command("clean");
+    assert.equal(state.text, "春天（春风");
+    assert.ok(state.colors.every(color => color === "#000000"));
+    assert.deepEqual(state.colorFailures, ["textColor"]);
+    bridge.stopPolling();
+  }
+});
+
+test("整词等待中关闭开关、切换方式、交卷、取消、清理、新题和离开作答都终止接续", async () => {
+  for (const end of ["autoHintAfterSpace", "hintMode", "submit", "cancel", "clean", "new", "move", "select"]) {
+    const { state, type, change, settings, bridge } = await wholePractice();
+    await type("keeps");
+    if (end in settings) {
+      const original = settings[end];
+      settings[end] = end === "hintMode" ? "firstLetter" : false;
+      await bridge.settingsChanged(end);
+      settings[end] = original;
+      await bridge.settingsChanged(end);
+    } else if (end === "new") await type("\r春天（");
+    else if (end === "move" || end === "select") {
+      if (end === "move") state.caret--;
+      else state.selection = state.caret - 1;
+      await change();
+      state.caret = state.text.length;
+      state.selection = null;
+    } else await bridge.command(end);
+    await type(" ");
+    assert.equal(hints(state).length, 0, end);
+  }
+});
+
+test("整词开关关闭和首字母方式均不自动接续，开关开启不追溯此前的手动提示", async () => {
+  for (const hintMode of ["wholeWord", "firstLetter"]) {
+    const { state, type, settings, bridge } = await setup();
+    Object.assign(settings, { hintMode, autoHintAfterSpace: hintMode === "firstLetter" });
+    await type("apple（");
+    await bridge.command("hint");
+    await type("One ");
+    assert.equal(hints(state).length, 0);
+    await bridge.command("hint");
+    settings.autoHintAfterSpace = true;
+    await bridge.settingsChanged("autoHintAfterSpace");
+    await type("apple ");
+    assert.equal(hints(state).length, 0);
+  }
+});
+
+test("整词自动插入期间移动光标、选中文字或 Word 写入报错时静默停止，清理已建控件", async t => {
+  const warnings = t.mock.method(console, "warn", () => {});
+  for (const issue of ["move", "select", "fail"]) {
+    const { state, type, change, view } = await wholePractice();
+    await type("keeps");
+    const original = state.text;
+    state.onSync = () => {
+      if (issue === "fail" && !hints(state).length) return;
+      state.onSync = null;
+      if (issue === "move") state.caret = 0;
+      if (issue === "select") state.selection = state.caret - 1;
+      if (issue === "fail") throw Object.assign(Error("write failed"), { code: "GeneralException" });
+    };
+    await type(" ");
+    assert.equal(view.notice, undefined);
+    assert.equal(view.current.hintCount, 1);
+    assert.equal(state.text, original + " ");
+    assert.equal(hints(state).length, 0);
+    state.caret = state.text.length;
+    state.selection = null;
+    await change();
+    await type("the ");
+    assert.equal(hints(state).length, 0);
+  }
+  assert.equal(warnings.mock.callCount(), 1);
+  assert.equal(warnings.mock.calls[0].arguments[0], "Word 插入提示");
+});
+
+test("整词自动接续中改写灰字仍保留文字、提醒核对并终止接续", async () => {
+  const { state, type, editLegacyHint, change, view } = await wholePractice();
+  await type("keeps ");
+  editLegacyHint("我的正文");
+  const original = state.text;
+  await change();
+  assert.equal(state.text, original);
+  assert.equal(hints(state).length, 0);
+  assert.match(view.notice, /有 1 处提示内容被保留，请核对/);
+  await type(" ");
+  assert.equal(hints(state).length, 0);
+});
+
+test("整词取色时才移开光标也不能拉回，合并输入与分开输入都撤下旧提示", async () => {
+  for (const combined of [true, false]) {
+    const { state, type, view } = await wholePractice();
+    if (!combined) await type("keeps");
+    const colorBatch = state.syncCount + 2;
+    state.onSync = () => {
+      if (state.syncCount !== colorBatch) return;
+      state.onSync = null;
+      state.caret = 0;
+    };
+    await type(combined ? "keeps " : " ");
+    assert.equal(state.caret, 0);
+    assert.equal(state.text, "apple（" + beforeKeeps + "keeps ");
+    assert.equal(hints(state).length, 0);
+    assert.equal(view.notice, undefined);
+    state.caret = state.text.length;
+    await type("the ");
+    assert.equal(hints(state).length, 0);
+  }
+});
+
 for (const [option, location] of [
   ["failWildcardSearch", "search"], ["failTextColor", "textColor"],
   ["failCollectionParent", "parentContentControlOrNullObject"]

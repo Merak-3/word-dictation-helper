@@ -1,6 +1,6 @@
-import { termKey } from "./practice.js?v=6";
-import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=10";
-import { createWordBridge } from "./word.js?v=10";
+import { termKey } from "./practice.js?v=11";
+import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=11";
+import { createWordBridge } from "./word.js?v=11";
 import { shortcutLabels, shortcutNames } from "./shortcuts.js";
 import { download } from "./download.js";
 
@@ -407,7 +407,7 @@ $("json").onclick = () => exportFile(true);
 $("select-all").onclick = () => { $("raw-backup").focus(); $("raw-backup").select(); };
 
 function updateAutoHint() {
-  $("autoHintAfterSpace").disabled = data.settings.hintMode !== "letterByLetter";
+  $("autoHintAfterSpace").disabled = data.settings.hintMode === "firstLetter";
 }
 function showSettings() {
   for (const field of document.querySelectorAll("#settings input")) {

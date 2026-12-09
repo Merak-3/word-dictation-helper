@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="style.css?v=8">
   <!-- Word 的任务窗格与快捷键运行时共用此页。 -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <script type="module" src="js/panel.js?v=10"></script>
+  <script type="module" src="js/panel.js?v=11"></script>
 </head>
 <body class="pane">
   <header class="pane-head">
@@ -149,10 +149,11 @@
             <input type="radio" name="hintMode" value="letterByLetter">
             <span>逐字母<small>按提示键开始。每写对一个字母，就提示下一个。写错时停止。</small></span>
           </label>
-          <label class="setting auto-hint">空格后自动提示下一个词的首字母
-            <input type="checkbox" role="switch" id="autoHintAfterSpace" disabled>
+          <label class="setting auto-hint">空格后自动提示下一个词
+            <input type="checkbox" role="switch" id="autoHintAfterSpace" aria-describedby="auto-hint-info" disabled>
           </label>
         </div>
+        <p class="minor" id="auto-hint-info">逐字母时从下一词的首字母继续跟随，整个词时显示下一个完整的词。</p>
       </fieldset>
       <h3>对照与标记</h3>
       <div class="group">

@@ -1,7 +1,7 @@
 import {
   matchTerm, insertedAt, scanLimit, findTrigger, isCurrentAnswer,
   tokenize, compare, startPractice, nextHint, followHint, recordHint, hintPassed, colorPlan
-} from "./practice.js?v=6";
+} from "./practice.js?v=11";
 import { decodeColor, hintStamp, makeMark, originalColor, parseMark, rgb } from "./marks.js";
 import { createShortcutEditor } from "./shortcut-editor.js";
 
@@ -417,7 +417,7 @@ async function paint(context, session, answer, settings, result) {
     }
   }
   // 跟随期间不在插入点旁建立标色控件，也不为标色移动光标。交卷时再统一标记。
-  if (!result && settings.hintMode === "letterByLetter") return true;
+  if (!result && (settings.hintMode === "letterByLetter" || session.following?.mode === "wholeWord")) return true;
   const changes = new Map();
   for (const [index, color] of plan) {
     const token = tokens[index];
@@ -549,12 +549,20 @@ export function createWordBridge(view, host = globalThis) {
     return hints;
   }
 
-  const insertHint = wordStep("插入提示", async (context, answer, hint, settings, revision) => {
+  const insertHint = wordStep("插入提示", async (context, answer, hint, settings, revision, replacing) => {
     const current = session;
     const check = answer.checkInsertion || checkInsertion(context, current, answer);
+    replacing?.load("text,title");
     if (!answer.checkInsertion) await context.sync();
+    const active = view.settings();
     if (current !== session || revision !== editRevision || !check() ||
-        !isCurrentAnswer(answer.text, view.entries()) || settings.hintMode !== view.settings().hintMode) return null;
+        !isCurrentAnswer(answer.text, view.entries()) || settings.hintMode !== active.hintMode ||
+        (hint.mode === "wholeWord" && !active.autoHintAfterSpace)) return null;
+    // 合并输入或中文换字时，原控件可能还在。核验后才将撤下和插入排入同一写入批次。
+    if (replacing) {
+      if (replacing.title !== hintStamp(replacing.text)) return null;
+      replacing.delete(false);
+    }
     return writeHint(context, current, answer, hint.text, settings.hintColor);
   });
 
@@ -583,12 +591,20 @@ export function createWordBridge(view, host = globalThis) {
     return true;
   });
 
-  async function refreshLetters(context, controls, revision, answer) {
+  async function refreshFollowing(context, controls, revision, answer) {
     const visible = session.visibleHint;
     const control = controls?.items.find(item => item.id === visible.controlId);
     const settings = view.settings();
+    const whole = session.following.mode === "wholeWord";
+    let next = null;
+    if (whole && answer && isCurrentAnswer(answer.text, view.entries())) {
+      next = followHint(session, answer.text, settings);
+    }
+    const inserting = whole ? next?.text && next.index !== visible?.index : !control;
     if (answer) await readColors(context, session, answer, {
-      control, sample: !control && settings.hintColor, repairFor: view.entries(), verifyInsertion: !control
+      control, sample: inserting && settings.hintColor, repairFor: view.entries(),
+      // 整词只在词界插入，等取色完毕再核对。逐字母仍与取色共用同步。
+      verifyInsertion: !whole && inserting
     });
     if (visible && !control) {
       // 用户已经删除了灰字，不能在别处重新插入。
@@ -600,13 +616,15 @@ export function createWordBridge(view, host = globalThis) {
     // 读取期间又有输入时，先撤掉落后的灰字。等最新事件确认仍在原处续写后
     // 再提示，不能把上一个批次算出的字母写到新位置。
     const behind = revision !== editRevision;
-    if (behind && !control) {
+    if (behind && (!control || whole)) {
       if (answer?.repaired) await context.sync();
       return;
     }
-    const next = !edited && answer?.atHint && (behind
-      ? { index: visible.index, actualIndex: visible.actualIndex, pausedAt: answer.text }
-      : followHint(session, answer.text, settings));
+    if (edited || !answer?.atHint) next = null;
+    else if (!whole) {
+      next = behind ? { index: visible.index, actualIndex: visible.actualIndex, pausedAt: answer.text }
+        : followHint(session, answer.text, settings);
+    }
     if (!next?.text) {
       control?.delete(edited); // 灰字被改写时只解除控件，不删除里面的正文。
       if (control || answer?.repaired) await context.sync();
@@ -619,8 +637,14 @@ export function createWordBridge(view, host = globalThis) {
       return;
     }
 
+    if (whole && !inserting) {
+      // 本次变化来自插件自身或用户补上的词间空格，原提示仍然有效。
+      session.following = next;
+      if (answer.repaired) await context.sync();
+      return;
+    }
     let controlId = control?.id;
-    if (control) {
+    if (control && !whole) {
       // 在原控件内替换，不重新定位光标。连续两个相同字母无需写回，
       // 插件自己引发的段落变化也不会触发循环更新。
       const replace = control.text !== next.text;
@@ -632,11 +656,22 @@ export function createWordBridge(view, host = globalThis) {
       if (replace || answer.repaired) await context.sync();
       if (replace) session.hintColors.gray = rgb(settings.hintColor);
     } else {
-      // 上一词已结束或快速输入时暂停过显示，现在从最新的插入点继续。
-      controlId = await insertHint(context, answer, next, settings, revision);
+      session.visibleHint = null;
+      if (whole) session.following = null;
+      try {
+        controlId = await insertHint(context, answer, next, settings, revision, control);
+      } catch (error) {
+        if (!whole) throw error;
+        // 自动整词提示失败后不重放写入。若宿主已建立灰字控件，按正常清理规则撤下。
+        reportError(error, "插入提示");
+        try { await clearSessionHints(context); }
+        catch (cleanup) { reportError(cleanup, "清除灰字"); }
+        return;
+      }
       if (controlId === null) {
-        session.following = { index: next.index, actualIndex: next.actualIndex, pausedAt: answer.text };
-        if (answer.repaired) await context.sync();
+        if (!whole) session.following = { index: next.index, actualIndex: next.actualIndex, pausedAt: answer.text };
+        if (control) await clearSessionHints(context, false);
+        else if (answer.repaired) await context.sync();
         return;
       }
     }
@@ -683,7 +718,7 @@ export function createWordBridge(view, host = globalThis) {
     const id = events ? paragraph.uniqueLocalId.toLowerCase() : "current";
     if (ids?.length && !ids.some(value => value.toLowerCase() === id)) {
       // 合并的最后一个事件可能来自换行前的段落。只复核已有跟随，不触发新词条。
-      if (session?.following) await refreshLetters(context, controls, revision, answer);
+      if (session?.following) await refreshFollowing(context, controls, revision, answer);
       return;
     }
     // 在没有段落 ID 的旧版 Word 上跟踪本段起点，切到新段时先建立基线。
@@ -702,7 +737,7 @@ export function createWordBridge(view, host = globalThis) {
       const entry = matchTerm(prefix.text, view.entries());
       if (entry) return begin(context, prefix, entry);
     }
-    if (session?.following) await refreshLetters(context, controls, revision, answer);
+    if (session?.following) await refreshFollowing(context, controls, revision, answer);
     else if (changed || source === "edit") await refresh(context);
   }
 
@@ -874,11 +909,12 @@ export function createWordBridge(view, host = globalThis) {
     if (!session) return;
     return enqueue(async context => {
       if (!session) return;
-      if (key === "hintMode" || (key === "punctuationCounts" && session.following)) {
+      const disableAuto = key === "autoHintAfterSpace" && !view.settings().autoHintAfterSpace;
+      if (key === "hintMode" || (key === "punctuationCounts" && session.following) ||
+          (disableAuto && session.following?.mode === "wholeWord")) {
         if (session.visibleHint) await clearSessionHints(context);
         session.visibleHint = session.following = null;
-      } else if (key === "autoHintAfterSpace" && !view.settings().autoHintAfterSpace &&
-                 session.following?.waitingForSpace) {
+      } else if (disableAuto && session.following?.waitingForSpace) {
         session.following = null;
       }
       await refresh(context, true);

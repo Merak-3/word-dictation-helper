@@ -150,7 +150,9 @@ function letterAt(expected, actual, answer, index, actualIndex) {
 }
 
 // The caller commits the new state only once Word has inserted the control.
-export function nextHint(session, answer, { punctuationCounts = false, hintMode = "firstLetter" } = {}) {
+export function nextHint(session, answer, {
+  punctuationCounts = false, hintMode = "firstLetter", autoHintAfterSpace = false
+} = {}) {
   const actual = tokenize(answer, punctuationCounts);
   const expected = tokenize(session.definition, punctuationCounts);
   const last = actual.at(-1);
@@ -170,15 +172,59 @@ export function nextHint(session, answer, { punctuationCounts = false, hintMode 
   if (hintMode === "letterByLetter") {
     return letterAt(expected, actual, answer, index, actual.length);
   }
+  if (hintMode === "wholeWord" && autoHintAfterSpace) return wholeHint(token, index, actual.length, answer);
   const repeated = session.visibleHint?.index === index && session.visibleHint.actualIndex === actual.length;
   const level = !token.cjk && (hintMode === "wholeWord" || repeated) ? 2 : 1;
   return { index, actualIndex: actual.length, level, text: hintText(token, level) };
+}
+
+function wholeHint(token, index, actualIndex, answer) {
+  return { index, actualIndex, level: token.cjk ? 1 : 2, text: token.text,
+    follow: true, mode: "wholeWord", prefix: answer };
+}
+
+// 整词跟随保留已经读到的作答。开始拼写后不再显示灰字，只记住正在等哪个词。
+function followWholeWord(session, answer, punctuationCounts) {
+  const previous = session.following;
+  if (!answer.startsWith(previous.prefix)) return null;
+  if (answer === previous.prefix) return previous; // 插件自身写入产生的事件。
+  const actual = tokenize(answer, punctuationCounts);
+  if (actual.length <= previous.actualIndex) {
+    // 在上一词末尾按提示键后，允许先补一个空格。
+    return previous.text && /^\s+$/u.test(answer.slice(previous.prefix.length))
+      ? { ...previous, prefix: answer } : null;
+  }
+  const expected = tokenize(session.definition, punctuationCounts);
+  const last = actual.at(-1);
+  const complete = last.cjk || /\s$/u.test(answer);
+  const finished = complete ? actual : actual.slice(0, -1);
+  let index = previous.index;
+  if (finished.length > previous.actualIndex) {
+    // 跟随只接受精确拼写。对齐可容忍提示前的漏词，不能把 keep 当作打对了 keeps。
+    const matches = hintAlignment(expected, finished);
+    const added = matches.filter(([, position]) => position >= previous.actualIndex);
+    if (added.length !== finished.length - previous.actualIndex || added[0][0] !== index ||
+        added.some(([i, j]) => expected[i].key !== finished[j].key)) return null;
+    index = nextIndex(matches);
+  }
+  const target = expected[index];
+  if (!target) return null;
+  if (complete) return wholeHint(target, index, actual.length, answer);
+  // 拼完英文词仍要等空白。默认忽略词尾标点，词内的撇号、连字符保留用于前缀检查。
+  const typed = answer.slice(last.start).normalize("NFC").toLowerCase();
+  if (last.key === target.key) {
+    if (!expected[index + 1]) return null;
+  } else if (!target.key.startsWith(typed)) return null;
+  return { mode: "wholeWord", index, actualIndex: finished.length, prefix: answer };
 }
 
 // 只有手动提示才能启动跟随。一次事件可能合并了若干次输入，逐词检查中间
 // 的内容，跳过已拼完的词。仅等分隔符时不显示灰字，打错或到末尾就结束。
 export function followHint(session, answer, { hintMode, punctuationCounts, autoHintAfterSpace }) {
   const previous = session.following;
+  if (previous?.mode === "wholeWord") {
+    return hintMode === "wholeWord" && autoHintAfterSpace ? followWholeWord(session, answer, punctuationCounts) : null;
+  }
   if (!previous || hintMode !== "letterByLetter") return null;
   if (previous.pausedAt !== undefined && !answer.startsWith(previous.pausedAt)) return null;
   if (previous.waitingForSpace && (!autoHintAfterSpace || !answer.startsWith(previous.waitingForSpace))) return null;
