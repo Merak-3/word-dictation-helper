@@ -32,6 +32,214 @@ async function letterPractice(autoHintAfterSpace = false, options) {
   return model;
 }
 
+for (const [option, location] of [
+  ["failWildcardSearch", "search"], ["failTextColor", "textColor"],
+  ["failCollectionParent", "parentContentControlOrNullObject"]
+]) {
+  const options = { [option]: true, inheritHintColor: true };
+  test("Mac 拒绝 " + location + " 时，三种方式都可补登记 Principal(、重复提示和清理", async t => {
+    const warnings = t.mock.method(console, "warn", () => {});
+    for (const hintMode of ["firstLetter", "wholeWord", "letterByLetter"]) {
+      const { state, settings, view, bridge } = await setup({ ...options, initial: "Principal(" });
+      view.entries = () => [makeEntry("Principal", "Most important")];
+      settings.hintMode = hintMode;
+      await bridge.command("hint");
+      assert.equal(view.current.term, "Principal");
+      assert.equal(state.text, "Principal(" + (hintMode === "wholeWord" ? "Most" : "M"));
+      assert.equal(hints(state)[0].font.color, settings.hintColor);
+      assert.equal(state.caret, "Principal(".length);
+      await bridge.command("hint");
+      assert.equal(state.text, "Principal(" + (hintMode === "letterByLetter" ? "M" : "Most"));
+      assert.equal(view.current.hintCount, 2);
+      assert.equal(view.notice, undefined);
+      await bridge.command("clean");
+      assert.equal(state.text, "Principal(");
+      assert.equal(hints(state).length, 0);
+      assert.equal(view.warningShown, false);
+      assert.deepEqual(state.colorFailures, [location]);
+    }
+    assert.equal(warnings.mock.callCount(), 3);
+    assert.deepEqual(warnings.mock.calls[0].arguments, ["Word 读取颜色", {
+      code: "GeneralException", message: "Unsupported " + location, debugInfo: { errorLocation: location }
+    }]);
+  });
+
+  test("Mac 拒绝 " + location + " 时，keeps 连续跟随、词尾撤下，交卷清理保留蓝色正文", async t => {
+    t.mock.method(console, "warn", () => {});
+    const { state, bridge, settings, view, type } = await letterPractice(false, options);
+    const start = state.caret;
+    state.colors[start - 1] = "#135792";
+    await bridge.command("hint");
+    assert.deepEqual(state.inputColor, { at: start, color: "#135792" });
+    for (const letter of "keeps") {
+      assert.equal(hints(state).length, 1);
+      assert.equal(hints(state)[0].text, letter);
+      assert.equal(state.colors[state.caret], settings.hintColor);
+      await type(letter);
+      assert.deepEqual(state.colors.slice(start, state.caret), Array(state.caret - start).fill("#135792"));
+    }
+    assert.equal(hints(state).length, 0);
+    assert.equal(state.text, "apple（" + beforeKeeps + "keeps");
+    assert.equal(view.notice, undefined);
+    await bridge.command("submit");
+    assert.equal(marks(state)[0].font.color, settings.hintedColor);
+    await bridge.command("clean");
+    assert.equal(view.warningShown, false);
+    assert.deepEqual(state.colors.slice(start), Array(5).fill("#135792"));
+    assert.deepEqual(state.colorFailures, [location]);
+  });
+}
+
+test("Mac 直接交卷时主题色读取失败按 RGB 标色，清理混色词不依赖通配符", async t => {
+  t.mock.method(console, "warn", () => {});
+  const { state, bridge, view, settings } = await setup({
+    initial: "apple(wrong", failTextColor: true, failWildcardSearch: true
+  });
+  state.colors.fill("#135792", 6);
+  await bridge.command("submit");
+  assert.equal(view.results.result.wrong.length, 1);
+  assert.equal(marks(state)[0].font.color, settings.errorColor);
+  state.colors[7] = "#00bb00";
+  await bridge.command("clean");
+  assert.deepEqual(state.colors.slice(6), ["#135792", "#00bb00", "#135792", "#135792", "#135792"]);
+  assert.equal(view.warningShown, false);
+  assert.equal(marks(state).length, 0);
+});
+
+test("交卷无法取得原色仍给出评分，清理时无法核对混色词则保留记录并报告步骤", async t => {
+  t.mock.method(console, "warn", () => {});
+  for (const clean of [false, true]) {
+    const { state, bridge, view } = await setup({
+      initial: "apple(wrong", failTextColor: !clean, failWildcardSearch: clean
+    });
+    state.onSync = () => {
+      if (!state.colorFailures.length) return;
+      state.onSync = null; // 只拒绝后备的 RGB 批次，仍可解除跟踪或重试清理。
+      throw Object.assign(Error("No RGB"), { code: "NotSupported" });
+    };
+    await bridge.command("submit");
+    assert.equal(view.results.result.wrong.length, 1);
+    if (!clean) {
+      assert.equal(marks(state).length, 0);
+      assert.match(view.notice, /跳过这些标色/);
+      continue;
+    }
+    state.colors[7] = "#00bb00";
+    await bridge.command("clean");
+    assert.equal(marks(state).length, 1);
+    assert.match(view.notice, /清理未完成（读取颜色：NotSupported）/);
+    await bridge.command("clean");
+    assert.equal(marks(state).length, 0);
+    assert.equal(state.colors[7], "#00bb00");
+  }
+});
+
+test("逐字取色、光标 RGB 和括号取色都失败时仍跟随和清理，本题不反复尝试", async t => {
+  const warnings = t.mock.method(console, "warn", () => {});
+  const { state, bridge, type, view } = await letterPractice(false, { failWildcardSearch: true });
+  let rejected = 0;
+  state.onSync = () => {
+    if (state.colorFailures.length && rejected < 2) {
+      rejected++;
+      throw Object.assign(Error("No RGB"), { code: "NotSupported" });
+    }
+  };
+  await bridge.command("hint");
+  for (const letter of "keeps") {
+    assert.equal(hints(state)[0].text, letter);
+    await type(letter);
+  }
+  assert.equal(hints(state).length, 0);
+  await type(" ");
+  await bridge.command("hint");
+  assert.equal(hints(state)[0].text, "t");
+  assert.equal(view.notice, undefined);
+  await bridge.command("clean");
+  assert.equal(state.text, "apple（" + beforeKeeps + "keeps ");
+  assert.equal(view.warningShown, false);
+  assert.deepEqual(state.colorFailures, ["search"]);
+  assert.equal(warnings.mock.callCount(), 3);
+});
+
+test("跟随中第一次取色失败会重查光标位置，移开光标后只撤下灰字", async t => {
+  const warnings = t.mock.method(console, "warn", () => {});
+  for (const move of [true, false]) {
+    const { state, bridge, change, replace, view } = await letterPractice(false, { inheritHintColor: true });
+    await bridge.command("hint");
+    const start = state.caret;
+    replace(start, start, "k");
+    if (move) state.caret = start;
+    const colorBatch = state.syncCount + 2;
+    state.onSync = () => {
+      if (state.syncCount === colorBatch) throw Object.assign(Error("Color"), { code: "GeneralException" });
+    };
+    await change();
+    assert.equal(view.notice, undefined);
+    assert.equal(state.text, "apple（" + beforeKeeps + (move ? "k" : "ke"));
+    assert.equal(state.caret, start + (move ? 0 : 1));
+    if (!move) assert.equal(state.colors[start], "#000000");
+    await bridge.command("cancel");
+    assert.equal(hints(state).length, 0);
+  }
+  assert.equal(warnings.mock.callCount(), 2);
+});
+
+test("Mac 取色降级只在本题生效，跳过已有控件和手动颜色，最后一次输入不等事件也能清理", async t => {
+  t.mock.method(console, "warn", () => {});
+  const { state, bridge, view, settings, type, replace } = await letterPractice(false, {
+    inheritHintColor: true, failCollectionParent: true
+  });
+  const start = state.caret;
+  state.colors[5] = "#135792";
+  state.colors[start - 1] = settings.hintColor;
+  const protectedIndex = state.text.indexOf("e", 6);
+  const custom = { id: 90, start: protectedIndex, end: protectedIndex + 1, tag: "user" };
+  state.controls.push(custom);
+  state.colors[protectedIndex] = settings.hintColor;
+  await bridge.command("hint");
+  await type("k");
+  replace(state.caret, state.caret, "ee");
+  state.colors[start + 1] = "#00bb00";
+  await bridge.command("cancel");
+  assert.equal(view.warningShown, false);
+  assert.deepEqual(state.colors.slice(start), ["#135792", "#00bb00", "#135792"]);
+  assert.equal(state.colors[protectedIndex], settings.hintColor);
+  assert.deepEqual(state.controls, [custom]);
+  await type("\rapple（");
+  await bridge.command("hint");
+  assert.equal(hints(state)[0].text, "O");
+  assert.deepEqual(state.colorFailures, Array(2).fill("parentContentControlOrNullObject"));
+});
+
+test("操作失败时面板显示具体步骤和错误码，完整诊断只写入控制台", async t => {
+  const warnings = t.mock.method(console, "warn", () => {});
+  const error = Object.assign(Error("内部诊断"), { code: "InvalidArgument", debugInfo: { errorLocation: "Word.Range" } });
+  const fail = () => { throw error; };
+  for (const step of ["查找开头", "读取作答", "插入提示", "更新跟随", "清除灰字", "交卷标色"]) {
+    const { state, bridge, view, type, settings } = await setup();
+    settings.hintMode = "letterByLetter";
+    if (step !== "查找开头") await type("apple(");
+    if (step === "查找开头") state.onSync = () => { if (state.previousReads.length) fail(); };
+    if (step === "读取作答") state.onSync = fail;
+    if (step === "插入提示") state.onSync = () => { if (hints(state).length) fail(); };
+    if (step === "更新跟随" || step === "清除灰字") {
+      await bridge.command("hint");
+      hints(state)[0][step === "更新跟随" ? "insertText" : "delete"] = fail;
+    }
+    if (step === "交卷标色") {
+      await type("wrong");
+      state.onSync = () => { if (marks(state).length) fail(); };
+    }
+    if (step === "更新跟随") await type("O");
+    else await bridge.command(step === "交卷标色" ? "submit" : step === "清除灰字" ? "cancel" : "hint");
+    assert.equal(view.warningShown, true);
+    assert.equal(view.notice, "操作未完成（" + step + "：InvalidArgument）。请把光标放在可编辑正文的作答末尾再试，必要时点击「一键清理」。");
+    assert.deepEqual(warnings.mock.calls.at(-1).arguments, ["Word " + step, {
+      code: error.code, message: error.message, debugInfo: error.debugInfo
+    }]);
+  }
+});
+
 for (const markHinted of [true, false]) {
   test("继承提示灰后逐字还原 keeps 和自动提示的 the，交卷和清理保留正文色 " + markHinted, async () => {
     const { state, commands, settings, type } = await letterPractice(true, { inheritHintColor: true });

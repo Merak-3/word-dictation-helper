@@ -2,21 +2,38 @@
 // Ranges use character offsets. This cannot reproduce native Word formatting or IME behavior.
 export function wordHost({ events = true, initial = "", shortcuts = true, failEvents = false,
   tracking = true, desktopColors = true, inheritHintColor = false, platform = "Mac",
+  failWildcardSearch = false, failTextColor = false, failCollectionParent = false,
   bindings = {}, inUse = [] } = {}) {
-  let nextId = 0;
+  let nextId = 0, pendingError;
   const keys = { DictationHint: "Ctrl+Alt+H", DictationSubmit: "Ctrl+Alt+J", DictationCancel: "Ctrl+Alt+X" };
   const state = {
     text: initial, caret: initial.length, controls: [], tracked: new Set(), colors: Array(initial.length).fill("#000000"),
     commands: {}, handlers: {}, selection: null, selections: 0, replacements: 0, previousReads: [], syncCount: 0,
-    bookmarks: new Map(), tracking: "Off", revisions: [],
+    bookmarks: new Map(), tracking: "Off", revisions: [], colorFailures: [], inputColor: null,
     bindings: { ...keys, ...bindings }, inUse: new Set(inUse), shortcutReads: 0, checks: [], writes: [],
     attributes: Array.from(initial.split(""), () => ({}))
   };
+  // search 可以在调用时失败，load 的错误由下一次 sync 报告。
+  function rejectColor(location) {
+    state.colorFailures.push(location);
+    return Object.assign(Error("Unsupported " + location), {
+      code: "GeneralException", debugInfo: { errorLocation: location }
+    });
+  }
+  function loadRanges(options) {
+    const fields = JSON.stringify(options) ?? "";
+    if (failTextColor && fields.includes("textColor")) pendingError = rejectColor("textColor");
+    if (failCollectionParent && fields.includes("parentContentControlOrNullObject")) {
+      pendingError = rejectColor("parentContentControlOrNullObject");
+    }
+  }
   function replace(start, end, text) {
     const offset = text.length - (end - start);
     const besideHint = state.controls.some(c => c.tag === "dictation-hint" && c.start === start);
     const source = inheritHintColor ? (besideHint ? start : start - 1) : -1;
-    const color = state.colors[source] ?? "#000000", attributes = state.attributes[source];
+    const input = state.inputColor?.at === start && start === end ? state.inputColor : null;
+    state.inputColor = null; // 模拟下一次编辑后 Word 又可能继承相邻控件的颜色。
+    const color = input?.color ?? state.colors[source] ?? "#000000", attributes = state.attributes[source];
     for (const obj of [...state.controls, ...state.tracked, ...state.bookmarks.values()]) {
       if (obj.start >= start) {
         obj.start += offset;
@@ -79,11 +96,13 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
       };
       return { load() {},
         get color() {
+          if (range.isEmpty) return state.colors[range.start - 1] ?? "#000000";
           const colors = state.colors.slice(range.start, range.end);
           return colors.every(color => color === colors[0]) ? colors[0] : "";
         },
         set color(value) {
           if (state.failColor) throw Error("Protected");
+          if (range.isEmpty) state.inputColor = { at: range.start, color: value };
           state.colors.fill(value, range.start, range.end);
           set({ auto: false, theme: null, tint: 0 });
         },
@@ -91,7 +110,8 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
         set colorIndex(value) { set({ auto: value === "Auto" }); state.colors.fill("#000000", range.start, range.end); },
         get textColor() {
           if (!desktopColors) throw Error("No theme API");
-          return { load() {}, get objectThemeColor() { return first().theme ?? "NotThemeColor"; },
+          return { load() { if (failTextColor) pendingError = rejectColor("textColor"); },
+            get objectThemeColor() { return first().theme ?? "NotThemeColor"; },
             set objectThemeColor(value) { set({ theme: value }); state.colors.fill("#4080bc", range.start, range.end); },
             get tintAndShade() { return first().tint ?? 0; },
             set tintAndShade(value) { set({ tint: value }); } };
@@ -100,14 +120,15 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
     }
     search(query, options) {
       if (options?.matchWildcards && query === "?") {
-        return { load() {}, items: this.text.split("").map((_, i) => new Range(this.start + i, this.start + i + 1)) };
+        if (failWildcardSearch) throw rejectColor("search");
+        return { load: loadRanges, items: this.text.split("").map((_, i) => new Range(this.start + i, this.start + i + 1)) };
       }
       const text = query.replaceAll("^^", "^");
       const items = [];
       for (let i = this.text.indexOf(text); i >= 0; i = this.text.indexOf(text, i + text.length)) {
         items.push(new Range(this.start + i, this.start + i + text.length));
       }
-      return { items, load() {} };
+      return { items, load: loadRanges };
     }
     insertText(text) {
       replace(this.start, this.start, text);
@@ -159,7 +180,13 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
     onParagraphChanged: register("changed"), onParagraphAdded: register("added"),
     contentControls: { getByTag: tag => ({ items: state.controls.filter(control => control.tag === tag), load() {} }) }
   };
-  const context = { document, sync: async () => { state.syncCount++; await state.onSync?.(); } };
+  const context = { document, sync: async () => {
+    state.syncCount++;
+    const error = pendingError;
+    pendingError = null;
+    if (error) throw error;
+    await state.onSync?.();
+  } };
   const host = {
     Word: { run: async (...args) => args.at(-1)(context) },
     Office: {

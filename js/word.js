@@ -10,8 +10,31 @@ const hintMark = "dictation-mark-hint", errorMark = "dictation-mark-error";
 const literal = { matchWildcards: false, matchCase: true, matchWholeWord: false,
   ignorePunct: false, ignoreSpace: false };
 
+// 保留最内层的出错步骤，不改写 Office.js 抛出的原始错误。
+class WordStepError extends Error {}
+
+function wordStep(step, operation) {
+  return async (...args) => {
+    try { return await operation(...args); }
+    catch (error) {
+      if (error instanceof WordStepError) throw error;
+      throw new WordStepError(step, { cause: error });
+    }
+  };
+}
+
+function reportError(error, step) {
+  if (error instanceof WordStepError) {
+    step = error.message;
+    error = error.cause;
+  }
+  const code = error?.code || error?.debugInfo?.code || error?.name || "未知错误";
+  console.warn("Word " + step, { code, message: error?.message, debugInfo: error?.debugInfo });
+  return "（" + step + "：" + code + "）";
+}
+
 // 只删除本插件的灰字，绝不按颜色、当前选区或正文中的相同单词删除。
-async function clearHints(context, session, entries) {
+const clearHints = wordStep("清除灰字", async (context, session, entries) => {
   const controls = context.document.contentControls.getByTag(tag);
   controls.load("id,title,text");
   // 最后一次键入可能还没有触发段落事件。和读取控件共用一次同步。
@@ -28,9 +51,9 @@ async function clearHints(context, session, entries) {
   }
   if (count || answer?.repaired) await context.sync();
   return { deleted: count - kept, kept };
-}
+});
 
-async function insertHint(context, session, answer, text, color) {
+const insertHint = wordStep("插入提示", async (context, session, answer, text, color) => {
   // 写入批次使用实时插入点，不能复用上一个读取批次里的旧光标。
   const caret = context.document.getSelection().getRange("Start");
   // 先写入文字再包裹，避免空控件的默认占位符进入作答。
@@ -42,11 +65,22 @@ async function insertHint(context, session, answer, text, color) {
   control.font.color = color;
   control.load("id");
   // Before 在控件的开始标记外。Start 在标记内，会导致用户的输入也被删除。
-  control.getRange("Before").select("Start");
+  const before = control.getRange("Before");
+  before.select("Start");
   await context.sync();
-  session.hintColors = { gray: rgb(color), body: answer.bodyColor };
+  session.hintColors = { gray: rgb(color), body: answer.bodyColor, start: answer.text.length };
+  // 单独设置控件外的折叠范围。即使宿主拒绝设置输入格式，提示也已成功插入。
+  if (!session.features.charColors && session.features.inputColor && answer.bodyColor) {
+    try {
+      setOriginal(before.getRange("Start").font, answer.bodyColor);
+      await context.sync();
+    } catch (error) {
+      session.features.inputColor = false;
+      reportError(error, "恢复输入颜色");
+    }
+  }
   return control.id;
-}
+});
 
 function fontColor(font, desktopColors) {
   const format = desktopColors ? font.textColor : null;
@@ -54,48 +88,122 @@ function fontColor(font, desktopColors) {
     format?.objectThemeColor, format?.tintAndShade);
 }
 
-async function readAnswer(context, session, { control, sample, repairFor } = {}) {
-  const selection = context.document.getSelection();
+const readAnswer = wordStep("读取作答", async (context, session, {
+  selection = context.document.getSelection(), sample, repairFor
+} = {}) => {
   selection.load("isEmpty");
   const caret = selection.getRange("Start");
   // 以左括号的起点为锚。即使 Word 扩展了跟踪范围的终点，也不会吞掉首个答案字符。
   const start = session.anchor.getRange("Start");
   const relation = start.compareLocationWith(caret);
-  const atHint = control?.getRange("Before").compareLocationWith(caret);
   const span = start.expandToOrNullObject(caret);
   span.load("text");
-  // 逐字读取仅限括号到光标。跟随时只需 RGB，新插入提示前才读取自动色和主题色。
-  const { desktopColors } = session.features;
-  let chars;
-  if (sample || (repairFor && session.hintColors)) {
-    chars = span.search("?", { matchWildcards: true });
-    chars.load({ font: sample && desktopColors
-      ? { color: true, colorIndex: true, textColor: { objectThemeColor: true, tintAndShade: true } }
-      : { color: true }, parentContentControlOrNullObject: { id: true } });
-  }
+  // 先拿到可独立使用的作答。取色请求不能影响这次同步。
   await context.sync();
   if (!selection.isEmpty || !["Before", "AdjacentBefore"].includes(relation.value) ||
       span.isNullObject || !span.text.startsWith(session.bracket)) return null;
-  const answer = { span, text: span.text.slice(1), atHint: !atHint || atHint.value === "Equal" };
-  if (sample && chars.items.length) {
-    const left = chars.items.at(-1).font, bracket = chars.items[0].font;
-    // 正文和括号本来都与灰字同色时，不要反复写回相同颜色、触发段落事件。
-    const source = rgb(left.color) === rgb(sample) ? bracket : left;
-    if (rgb(source.color) !== rgb(sample)) answer.bodyColor = fontColor(source, desktopColors);
-  }
-  const colors = session.hintColors;
-  if (repairFor && colors?.body && isCurrentAnswer(answer.text, repairFor)) {
-    // 第一个命中是锚定的左括号。跳过所有控件，保护灰字本身和已有标色。
-    for (const char of chars.items.slice(1)) {
-      if (rgb(char.font.color) !== colors.gray || !char.parentContentControlOrNullObject.isNullObject) continue;
-      setOriginal(char.font, colors.body);
-      answer.repaired = true;
-    }
-  }
+  const answer = { span, caret, text: span.text.slice(1) };
+  if (sample || repairFor) await readColors(context, session, answer, { sample, repairFor });
   return answer;
+});
+
+function bodyColor(font, gray, desktopColors) {
+  if (font && rgb(font.color) !== rgb(gray)) return fontColor(font, desktopColors);
 }
 
-async function readTrigger(context, entries, limit = scanLimit) {
+async function readCharColors(context, session, answer, sample, repair) {
+  const chars = answer.span.search("?", { matchWildcards: true });
+  const desktop = sample && session.features.desktopColors;
+  chars.load({ font: desktop
+    ? { color: true, colorIndex: true, textColor: { objectThemeColor: true, tintAndShade: true } }
+    : { color: true }, parentContentControlOrNullObject: { id: true } });
+  await context.sync();
+  if (sample && chars.items.length) {
+    answer.bodyColor = bodyColor(chars.items.at(-1).font, sample, desktop)
+      ?? bodyColor(chars.items[0].font, sample, desktop);
+  }
+  // 先读完所有属性，再排队写入。读取中途失败时不能留下半批修复。
+  return repair ? chars.items.slice(1).filter(char =>
+    rgb(char.font.color) === session.hintColors.gray && char.parentContentControlOrNullObject.isNullObject) : [];
+}
+
+// 每种字符只查一次。Word 的普通查找也要转义 ^，不把换行等控制符当作查询。
+function literalColorGroups(span, characters) {
+  const groups = new Map();
+  for (const char of new Set(characters)) {
+    if (/[\r\n\t]/u.test(char)) continue;
+    const hits = span.search(char === "^" ? "^^" : char, literal);
+    hits.load("items/font/color");
+    groups.set(char, hits);
+  }
+  return groups;
+}
+
+// 后备方式只读光标的 RGB。需要时再定位左括号、查验本次提示后输入的同色字。
+async function readBasicColors(context, session, answer, sample, repair) {
+  const { span, caret, text } = answer;
+  const colors = session.hintColors;
+  if (sample && session.features.caretColor) {
+    try {
+      caret.font.load("color");
+      await context.sync();
+      answer.bodyColor = bodyColor(caret.font, sample, false);
+    } catch (error) {
+      session.features.caretColor = false;
+      reportError(error, "读取颜色");
+    }
+  }
+  const needBracket = sample && !answer.bodyColor;
+  const letters = repair ? text.slice(colors.start) : "";
+  if (sample && !needBracket && !letters) return [];
+  const groups = literalColorGroups(span, (needBracket ? session.bracket : "") + letters);
+  await context.sync();
+  if (needBracket) {
+    answer.bodyColor = bodyColor(groups.get(session.bracket).items[0]?.font, sample, false);
+  }
+  const candidates = [];
+  if (repair) {
+    for (const [char, hits] of groups) {
+      for (const hit of hits.items.slice(char === session.bracket ? 1 : 0)) {
+        if (rgb(hit.font.color) !== colors.gray) continue;
+        const parent = hit.parentContentControlOrNullObject;
+        parent.load("id");
+        candidates.push({ hit, parent });
+      }
+    }
+  }
+  if (candidates.length) await context.sync();
+  return candidates.filter(item => item.parent.isNullObject).map(item => item.hit);
+}
+
+async function readColors(context, session, answer, { sample, repairFor, control }) {
+  const { features, hintColors: colors } = session;
+  const repair = repairFor && colors?.body && isCurrentAnswer(answer.text, repairFor);
+  const checkPosition = () => control?.getRange("Before").compareLocationWith(answer.caret);
+  // 两种取色都至少同步一次，正常跟随时顺便确认光标仍在灰字控件前。
+  for (const [feature, read] of [["charColors", readCharColors], ["basicColors", readBasicColors]]) {
+    if (!features[feature] || (!sample && !repair)) continue;
+    const position = checkPosition();
+    let targets;
+    try {
+      targets = await read(context, session, answer, sample, repair);
+    } catch (error) {
+      features[feature] = false;
+      reportError(error, "读取颜色");
+      continue;
+    }
+    answer.atHint = !position || position.value === "Equal";
+    for (const target of targets) setOriginal(target.font, colors.body);
+    answer.repaired = targets.length > 0;
+    return;
+  }
+  // 无法取色时独立确认位置，不能使用失败批次里的比较结果。
+  const position = checkPosition();
+  if (position) await context.sync();
+  answer.atHint = !position || position.value === "Equal";
+}
+
+const readTrigger = wordStep("查找开头", async (context, entries, limit = scanLimit) => {
   const selection = context.document.getSelection();
   selection.load("isEmpty");
   const caret = selection.getRange("Start");
@@ -122,7 +230,7 @@ async function readTrigger(context, entries, limit = scanLimit) {
   const parts = [...previous.filter(item => !item.isNullObject), prefix];
   const match = findTrigger(parts.map(item => item.text), entries);
   return match && { ...match, range: parts[match.paragraph] };
-}
+});
 
 // 只操作字体颜色。桌面 Word 还可以保留“自动”和主题色的语义，避免一律改为黑色。
 function setOriginal(font, code) {
@@ -141,8 +249,27 @@ async function readMarks(context) {
   return groups.flatMap(group => group.items);
 }
 
+// 用户只重涂了一个词的一部分时，逐字核对，保留其手工调整的颜色。
+const readMixedColors = wordStep("读取颜色", async (context, mixed, features) => {
+  if (features.charColors !== false) {
+    try {
+      const groups = mixed.map(({ range }) => range.search("?", { matchWildcards: true }));
+      for (const group of groups) group.load("items/font/color");
+      await context.sync();
+      mixed.forEach((item, index) => { item.parts = groups[index].items; });
+      return;
+    } catch (error) {
+      features.charColors = false;
+      reportError(error, "读取颜色");
+    }
+  }
+  const groups = mixed.map(({ range }) => literalColorGroups(range, range.text));
+  await context.sync();
+  mixed.forEach((item, index) => { item.parts = [...groups[index].values()].flatMap(group => group.items); });
+});
+
 // 只使用文档中的记录。无需当前会话、词库、颜色设置或上次保存时的光标位置。
-async function restoreMarks(context, controls, desktopColors) {
+async function restoreMarks(context, controls, features) {
   const stats = { removed: 0, edited: new Set(), unsupported: 0, invalid: 0 };
   if (!controls.length) return stats;
   const ranges = [];
@@ -153,28 +280,23 @@ async function restoreMarks(context, controls, desktopColors) {
       continue;
     }
     const range = control.getRange("Content");
-    range.load("isEmpty");
+    range.load("isEmpty,text");
     range.font.load("color");
     ranges.push({ control, mark, range });
   }
   await context.sync();
 
-  // 若用户只重涂了一个词的一部分，逐字检查这一小段，保留之后手工调整的颜色。
   const mixed = ranges.filter(({ range }) => !range.isEmpty && !rgb(range.font.color));
-  for (const item of mixed) {
-    item.parts = item.range.search("?", { matchWildcards: true });
-    item.parts.load("items/font/color");
-  }
-  if (mixed.length) await context.sync();
+  if (mixed.length) await readMixedColors(context, mixed, features);
 
   const remove = [];
   for (const { control, mark, range, parts } of ranges) {
     if (!range.isEmpty) {
-      const targets = parts ? parts.items : [range];
+      const targets = parts ?? [range];
       const ours = targets.filter(part => rgb(part.font.color) === mark.applied);
       if (ours.length !== targets.length || !targets.length) stats.edited.add(control.id);
       if (ours.length) {
-        if (!desktopColors && !decodeColor(mark.original).color) {
+        if (!features.desktopColors && !decodeColor(mark.original).color) {
           stats.unsupported++;
           continue; // 保留控件，以便在支持主题色的 Word 中重试。
         }
@@ -194,7 +316,7 @@ async function restoreMarks(context, controls, desktopColors) {
 async function cleanForSharing(context, features, hints) {
   const doc = context.document;
   const marks = await readMarks(context);
-  const stats = await restoreMarks(context, marks, features.desktopColors);
+  const stats = await restoreMarks(context, marks, features);
 
   // 复查实际剩余的控件。只检查修订，不替用户接受、拒绝或关闭它们。
   if (features.tracking) doc.load("changeTrackingMode");
@@ -224,10 +346,40 @@ async function cleanForSharing(context, features, hints) {
   return { text, warning: warnings.length > 0 };
 }
 
+// 直接交卷时可能尚未取过色。先读原色，失败后只重试 RGB，不重放任何文档写入。
+async function readMarkColors(context, features, candidates) {
+  async function load(desktop) {
+    for (const { hit } of candidates) {
+      hit.font.load(desktop ? "color,colorIndex" : "color");
+      if (desktop) hit.font.textColor.load("objectThemeColor,tintAndShade");
+    }
+    await context.sync();
+    for (const item of candidates) item.original = fontColor(item.hit.font, desktop);
+  }
+  if (features.markColors === false) return false;
+  if (features.desktopColors && features.charColors) {
+    try {
+      await load(true);
+      return true;
+    } catch (error) {
+      features.desktopColors = false;
+      reportError(error, "读取颜色");
+    }
+  }
+  try {
+    await load(false);
+    return true;
+  } catch (error) {
+    // 无法安全记录原色时仍给出评分，沿用交卷时的部分标色提示。
+    features.markColors = false;
+    reportError(error, "读取颜色");
+    return false;
+  }
+}
+
 // WordApi 1.3 没有按 JS 字符下标构造 Range 的接口。仅在本次作答范围内查找
 // 待着色的原文，再用从括号到命中位置的实际文本核对偏移，避免误染重复词和子串。
 async function paint(context, session, answer, settings, result) {
-  const { desktopColors } = session.features;
   const tokens = result?.actual ?? tokenize(answer.text, settings.punctuationCounts);
   const plan = colorPlan(session, tokens, settings, result, answer.text.length);
   const errors = new Set([...(result?.extra ?? []), ...(result?.wrong ?? []).map(pair => pair.actual)]);
@@ -244,7 +396,7 @@ async function paint(context, session, answer, settings, result) {
   }
   if (outdated.size) {
     const controls = (await readMarks(context)).filter(control => outdated.has(control.id));
-    const stats = await restoreMarks(context, controls, desktopColors);
+    const stats = await restoreMarks(context, controls, session.features);
     for (const [id, index] of outdated) {
       session.painted.delete(index);
       if (stats.edited.has(id)) plan.delete(index);
@@ -271,28 +423,30 @@ async function paint(context, session, answer, settings, result) {
   }
   await context.sync();
   const candidates = [];
+  for (const [text, hits] of groups) {
+    for (const hit of hits.items) {
+      if (hit.text === text) candidates.push({ hit });
+    }
+  }
+  if (!candidates.length || !await readMarkColors(context, session.features, candidates)) return false;
+
   // 检查 Word 中的实时插入点，避免用户已继续输入时又把光标拉回刚标色的词尾。
   const selection = context.document.getSelection();
   selection.load("isEmpty");
   const caret = selection.getRange("Start");
-  for (const [text, hits] of groups) {
-    for (const hit of hits.items) {
-      if (hit.text !== text) continue;
-      const prefix = answer.span.getRange("Start").expandTo(hit.getRange("Start"));
-      prefix.load("text");
-      hit.font.load(desktopColors ? "color,colorIndex" : "color");
-      if (desktopColors) hit.font.textColor.load("objectThemeColor,tintAndShade");
-      const parent = hit.parentContentControlOrNullObject;
-      parent.load("id");
-      const children = hit.contentControls;
-      children.load("id");
-      const atCaret = hit.getRange("End").compareLocationWith(caret);
-      candidates.push({ prefix, hit, parent, children, atCaret });
-    }
+  for (const item of candidates) {
+    const { hit } = item;
+    item.prefix = answer.span.getRange("Start").expandTo(hit.getRange("Start"));
+    item.prefix.load("text");
+    item.parent = hit.parentContentControlOrNullObject;
+    item.parent.load("id");
+    item.children = hit.contentControls;
+    item.children.load("id");
+    item.atCaret = hit.getRange("End").compareLocationWith(caret);
   }
   await context.sync();
   const applied = [];
-  for (const { prefix, hit, parent, children, atCaret } of candidates) {
+  for (const { prefix, hit, parent, children, atCaret, original: recorded } of candidates) {
     const change = changes.get(prefix.text.length - 1);
     if (!change || change.token.text !== hit.text ||
         prefix.text !== session.bracket + answer.text.slice(0, change.token.start)) continue;
@@ -303,7 +457,7 @@ async function paint(context, session, answer, settings, result) {
       continue;
     }
     const original = session.hintColors && rgb(hit.font.color) === session.hintColors.gray
-      ? session.hintColors.body : fontColor(hit.font, desktopColors);
+      ? session.hintColors.body : recorded;
     if (!original) continue; // 无法取得单一原色时不覆盖原有的多色格式。
     const control = hit.insertContentControl();
     control.tag = markTag(index);
@@ -340,15 +494,18 @@ export function createWordBridge(view, host = globalThis) {
   };
 
   // 事件、快捷键和面板按钮共用一个串行队列，防止快速连按时叠放多个灰字。
-  function enqueue(task) {
+  function enqueue(task, action) {
     queue = queue.then(async () => {
       const scope = session?.anchor ?? lastStart;
       // 让跟踪的 Range 始终使用创建它的 RequestContext。
       if (scope) await Word.run(scope, task);
       else await Word.run(task);
     }).catch(error => {
-      console.warn("Word 操作未完成", error?.code ?? error?.name);
-      view.message("操作未完成。请把光标放在可编辑正文的作答末尾再试，必要时点击「一键清理」。", true);
+      const steps = { hint: "插入提示", submit: "交卷标色", cancel: "清除灰字", clean: "清除标记" };
+      const details = reportError(error, steps[action] ?? "更新跟随");
+      view.message(action === "clean"
+        ? "清理未完成" + details + "。请检查文档是否只读、控件是否锁定，然后重试一键清理。"
+        : "操作未完成" + details + "。请把光标放在可编辑正文的作答末尾再试，必要时点击「一键清理」。", true);
     });
     return queue;
   }
@@ -363,7 +520,7 @@ export function createWordBridge(view, host = globalThis) {
     return clearHints(context, session, session?.hintColors && view.entries());
   }
 
-  async function begin(context, prefix, entry, index = prefix.text.length - 1) {
+  const begin = wordStep("查找开头", async (context, prefix, entry, index = prefix.text.length - 1) => {
     const bracket = prefix.text[index];
     // 同段可能有多个同形括号。按匹配位置之前的出现次数选取，避免跟踪到答案内的括号。
     const ordinal = prefix.text.slice(0, index).split(bracket).length - 1;
@@ -382,17 +539,17 @@ export function createWordBridge(view, host = globalThis) {
       await context.sync();
       throw error;
     }
-    session = { ...startPractice(entry), anchor, bracket, painted: new Map(), features };
+    session = { ...startPractice(entry), anchor, bracket, painted: new Map(),
+      features: { ...features, charColors: true, basicColors: true, caretColor: true, inputColor: true } };
     view.practice({ term: entry.term, hintCount: 0 });
     return true;
-  }
+  });
 
-  async function refreshLetters(context, controls, revision) {
+  async function refreshLetters(context, controls, revision, answer) {
     const visible = session.visibleHint;
     const control = controls?.items.find(item => item.id === visible.controlId);
-    control?.load("text,title");
     const settings = view.settings();
-    const answer = await readAnswer(context, session, {
+    if (answer) await readColors(context, session, answer, {
       control, sample: !control && settings.hintColor, repairFor: view.entries()
     });
     if (visible && !control) {
@@ -460,9 +617,8 @@ export function createWordBridge(view, host = globalThis) {
   async function observe(context, source, ids) {
     const revision = editRevision;
     const controls = session?.visibleHint?.follow ? context.document.contentControls.getByTag(tag) : null;
-    controls?.load("id");
+    controls?.load("id,text,title");
     const selection = context.document.getSelection();
-    selection.load("isEmpty");
     const caret = selection.getRange("Start");
     const paragraph = caret.paragraphs.getFirst();
     paragraph.load(events ? "text,uniqueLocalId" : "text");
@@ -471,11 +627,17 @@ export function createWordBridge(view, host = globalThis) {
     prefix.load("text");
     // 在空段开头输入时，跟踪点本身可能随文字右移，比较其所在段的起点更可靠。
     const relation = lastStart?.getRange("Start").paragraphs.getFirst().getRange("Start").compareLocationWith(start);
-    await context.sync();
+    // 跟随时把作答文字、段落和控件合并读取，给单独的取色批次留出时间。
+    let answer;
+    if (session?.following) answer = await readAnswer(context, session, { selection });
+    else {
+      selection.load("isEmpty");
+      await context.sync();
+    }
     const id = events ? paragraph.uniqueLocalId.toLowerCase() : "current";
     if (ids?.length && !ids.some(value => value.toLowerCase() === id)) {
       // 合并的最后一个事件可能来自换行前的段落。只复核已有跟随，不触发新词条。
-      if (session?.following) await refreshLetters(context, controls, revision);
+      if (session?.following) await refreshLetters(context, controls, revision, answer);
       return;
     }
     // 在没有段落 ID 的旧版 Word 上跟踪本段起点，切到新段时先建立基线。
@@ -494,17 +656,18 @@ export function createWordBridge(view, host = globalThis) {
       const entry = matchTerm(prefix.text, view.entries());
       if (entry) return begin(context, prefix, entry);
     }
-    if (session?.following) await refreshLetters(context, controls, revision);
+    if (session?.following) await refreshLetters(context, controls, revision, answer);
     else if (changed || source === "edit") await refresh(context);
   }
 
   async function execute(context, action) {
     if (action === "cancel" || action === "clean") {
       const hints = await clearSessionHints(context);
+      const currentFeatures = session?.features ?? { ...features };
       await finish(context);
       view.practice(null);
       if (action === "clean") {
-        const { text, warning } = await cleanForSharing(context, features, hints);
+        const { text, warning } = await cleanForSharing(context, currentFeatures, hints);
         view.message(text, warning);
         return;
       }
@@ -582,15 +745,7 @@ export function createWordBridge(view, host = globalThis) {
       view.message("请先在支持此加载项的 Word 文档中打开默写助手。", true);
       return Promise.resolve();
     }
-    return enqueue(async context => {
-      if (action !== "clean") return execute(context, action);
-      try {
-        await execute(context, action);
-      } catch (error) {
-        console.warn("发送前清理未完成", error?.code ?? error?.name);
-        view.message("清理未完成。请检查文档是否只读、控件是否锁定，然后重试一键清理。", true);
-      }
-    });
+    return enqueue(context => execute(context, action), action);
   }
 
   function poll() {
