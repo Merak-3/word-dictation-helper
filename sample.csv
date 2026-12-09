@@ -1,6 +1,8 @@
-term,definition
-apple,One apple a day keeps the doctor away
-New York,A city in the United States
-York,A city in England
-public administration,"The study of government, policy and public services"
-春天,一年中的第一个季节
+term,definition,brief,parts
+apple,One apple a day keeps the doctor away,,
+New York,A city in the United States,,
+York,A city in England,,
+public administration,"The study of government, policy and public services",,
+春天,一年中的第一个季节,,
+market failure,A situation in which a market fails to allocate resources efficiently.,市场无法有效配置资源的现象。,monopoly; externalities; public goods; information asymmetry
+monopoly,A market structure in which one seller supplies a product with no close substitutes.,一个卖家独占市场且其产品缺乏相近替代品。,

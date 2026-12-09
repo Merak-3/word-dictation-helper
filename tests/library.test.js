@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   makeEntry, parseEntries, previewImport, mergeEntries, exportCSV, readBackup, defaults, openLibrary
 } from "../js/library.js";
@@ -19,10 +20,58 @@ test("无表头、Tab 表格、竖线和前后空格", () => {
 });
 
 test("格式错误不会静默丢掉某行或截断释义", () => {
-  for (const text of ['a,"unclosed', "a,b,c", "a,", ",b", "term,definition", 'a,"b"c']) {
+  for (const text of ['a,"unclosed', "a,b,c,d,e", "a,", ",b", "term,definition", 'a,"b"c',
+    "term,definition,parts,brief\na,b,c,d"]) {
     assert.throws(() => parseEntries(text, "csv"));
   }
   assert.throws(() => makeEntry("a\nb", "c"));
+});
+
+test("一句话解释和组成部分只保存非空单行文字，最多 20 项", () => {
+  const entry = makeEntry("a", "b");
+  assert.deepEqual(makeEntry("a", "b", {}, "  ", ["", "   "]), entry);
+  assert.deepEqual(makeEntry("a", "b", {}, " 简介 ", [" 甲 ", "", "乙 "]),
+    { ...entry, brief: "简介", parts: ["甲", "乙"] });
+  const twenty = Array.from({ length: 20 }, (_, i) => String(i));
+  assert.deepEqual(makeEntry("a", "b", {}, "", [...twenty, " "]).parts, twenty);
+  for (const brief of ["一\n二", 7, null]) {
+    assert.throws(() => makeEntry("a", "b", {}, brief), /一句话解释/);
+  }
+  for (const parts of ["甲;乙", ["甲\r乙"], [3], [...twenty, "21"]]) {
+    assert.throws(() => makeEntry("a", "b", {}, "", parts), /组成部分/);
+  }
+});
+
+test("CSV、Tab 和竖线支持两到四列，中英文表头和分号，保留旧版表格末尾的 Tab", () => {
+  const expected = [
+    makeEntry("a", "1"), makeEntry("b", "2", {}, "简介"),
+    makeEntry("c", "3", {}, "", ["甲", "乙", "丙"]), makeEntry("d", "4", {}, "说明", ["小项"])
+  ];
+  for (const [delimiter, header] of [[",", "term,definition,BRIEF,Parts"],
+    ["\t", "词条,释义,一句话解释,组成部分"], ["|", "词条,释义,简介,组成部分"]]) {
+    const format = delimiter === "," ? "csv" : "paste";
+    const lines = ["a,1", "b,2,简介", "c,3,, 甲; ;乙； 丙；", "d,4,说明,小项"];
+    for (const rows of [lines, [header, ...lines]]) {
+      const text = rows.map(line => line.replaceAll(",", delimiter) + (delimiter === "\t" ? "\t" : "")).join("\n");
+      assert.deepEqual(parseEntries(text, format), expected);
+    }
+  }
+  assert.deepEqual(parseEntries("词条|释义|简介\nb|2|简介"), [expected[1]]);
+  assert.throws(() => parseEntries('a,b,"一\n二"', "csv"), /一句话解释/);
+  assert.throws(() => parseEntries('a,b,,"甲\n乙"', "csv"), /组成部分/);
+});
+
+test("四列 CSV 导出后可带引号、逗号和组成部分再次导入，示例可连查两层", () => {
+  const rows = parseEntries(readFileSync(new URL("../sample.csv", import.meta.url), "utf8"), "csv");
+  const market = rows.find(row => row.term === "market failure");
+  assert.ok(market.brief);
+  assert.deepEqual(market.parts, ["monopoly", "externalities", "public goods", "information asymmetry"]);
+  assert.ok(rows.find(row => row.term === market.parts[0]).brief);
+  rows.push(makeEntry("a", "b", {}, '一句,"说明"', ["a,b", 'c"d']));
+  const csv = exportCSV(rows);
+  assert.ok(csv.startsWith("\uFEFFterm,definition,brief,parts\r\n"));
+  assert.ok(csv.includes('"monopoly; externalities; public goods; information asymmetry"'));
+  assert.deepEqual(parseEntries(csv, "csv"), rows);
 });
 
 test("导入预览区分已存在与文件内重名，覆盖、跳过均忽略大小写", () => {
@@ -43,11 +92,15 @@ test("JSON 和本机存储完整保留词库、开关与颜色", () => {
   const host = { localStorage: { getItem: key => map.get(key) ?? null, setItem: (key, text) => map.set(key, text) } };
   const library = openLibrary(host, "local");
   assert.deepEqual(library.data.settings, defaults);
-  library.data.entries.push(makeEntry("apple", "apple", { attempts: 4, lastScore: 0.8, hints: 2 }));
+  library.data.entries.push(makeEntry("apple", "apple", { attempts: 4, lastScore: 0.8, hints: 2 }, "苹果", ["果皮", "果肉"]));
   Object.assign(library.data.settings, { hintMode: "wholeWord", errorColor: "#aa3355", markHinted: false });
   assert.equal(library.save(), "");
   assert.deepEqual(openLibrary(host, "local").data, library.data);
   assert.deepEqual(readBackup(JSON.stringify(library.data)), library.data);
+  assert.equal(library.data.version, 1);
+  assert.deepEqual(readBackup('{"version":1,"entries":[{"term":"a","definition":"b"}],"settings":{}}').entries,
+    [makeEntry("a", "b")]);
+  assert.throws(() => readBackup('{"version":1,"entries":[{"term":"a","definition":"b","parts":"x"}],"settings":{}}'), /组成部分/);
   assert.throws(() => readBackup('{"version":1,"entries":[],"settings":{"hintColor":"red"}}'));
   assert.throws(() => readBackup("{}"));
 });
@@ -99,6 +152,23 @@ function sharedLibrary(entries = []) {
   const open = () => openLibrary({ localStorage }, "shared");
   return { a: open(), b: open(), open, localStorage };
 }
+
+test("两面板合并保留解释和组成部分，对同一条的数组原地修改也会发现冲突", () => {
+  const { a, b, open } = sharedLibrary([makeEntry("a", "b", {}, "旧", ["甲"])]);
+  a.data.entries[0].brief = "新";
+  assert.equal(a.save(), "");
+  b.data.settings.markHinted = false;
+  assert.equal(b.save(), "");
+  assert.deepEqual(b.data.entries, [makeEntry("a", "b", {}, "新", ["甲"])]);
+  a.data.entries[0].parts.push("乙");
+  b.data.entries[0].parts[0] = "丙";
+  assert.equal(a.save(), "");
+  assert.match(b.save(), /待核对/);
+  assert.deepEqual(open().data.entries, [
+    makeEntry("a", "b", {}, "新", ["甲", "乙"]),
+    makeEntry("a（待核对）", "b", {}, "新", ["丙"])
+  ]);
+});
 
 test("两面板只合并各自的词条和设置，旧窗口的保存不会撤销删除", () => {
   const { a, b, open, localStorage } = sharedLibrary();

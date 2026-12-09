@@ -5,13 +5,14 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
   failWildcardSearch = false, failTextColor = false, failCollectionParent = false,
   bindings = {}, inUse = [] } = {}) {
   let nextId = 0, pendingError;
-  const keys = { DictationHint: "Ctrl+Alt+H", DictationSubmit: "Ctrl+Alt+J", DictationCancel: "Ctrl+Alt+X" };
+  const keys = { DictationHint: "Ctrl+Alt+H", DictationSubmit: "Ctrl+Alt+J", DictationCancel: "Ctrl+Alt+X",
+    DictationExplain: "Ctrl+Alt+Shift+E" };
   const state = {
     text: initial, caret: initial.length, controls: [], tracked: new Set(), colors: Array(initial.length).fill("#000000"),
     commands: {}, handlers: {}, selection: null, selections: 0, replacements: 0, previousReads: [], syncCount: 0,
     bookmarks: new Map(), tracking: "Off", revisions: [], colorFailures: [], inputColor: null,
     bindings: { ...keys, ...bindings }, inUse: new Set(inUse), shortcutReads: 0, checks: [], writes: [],
-    attributes: Array.from(initial.split(""), () => ({}))
+    attributes: Array.from(initial.split(""), () => ({})), insertedParagraphs: []
   };
   // search 可以在调用时失败，load 的错误由下一次 sync 报告。
   function rejectColor(location) {
@@ -62,6 +63,7 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
       if (location === "Whole") return new Range(this.start, this.end);
       return new Range(location === "End" ? this.end : this.start);
     }
+    get parentBody() { return document.body; }
     get parentContentControlOrNullObject() {
       const parent = state.controls.find(c => c.start <= this.start && c.end >= this.end);
       return { load() {}, isNullObject: !parent, id: parent?.id };
@@ -80,6 +82,7 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
         const end = state.text.indexOf("\r", this.start);
         const range = new Range(start, end < 0 ? state.text.length : end);
         range.uniqueLocalId = "p" + start;
+        range.style = state.paragraphStyle;
         return range;
       } };
     }
@@ -91,6 +94,25 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
         return empty;
       }
       return new Range(this.start - 1).paragraphs.getFirst();
+    }
+    getNextOrNullObject() {
+      if (this.isNullObject || this.end === state.text.length) {
+        const empty = new Range(state.text.length);
+        empty.isNullObject = true;
+        return empty;
+      }
+      return new Range(this.end + 1).paragraphs.getFirst();
+    }
+    insertParagraph(text, location) {
+      if (location !== "After" || /[\r\n]/u.test(text)) throw Error("Unexpected paragraph insertion");
+      if (state.paragraphError) throw state.paragraphError;
+      // 插在整段之后，不挪动恰好位于段尾的插入点或选区。
+      const atEnd = state.caret === this.end;
+      replace(this.end, this.end, "\r" + text);
+      if (atEnd) state.caret = this.end;
+      const paragraph = new Range(this.end + 1, this.end + 1 + text.length);
+      state.insertedParagraphs.push(paragraph);
+      return paragraph;
     }
     get font() {
       const range = this;
@@ -177,10 +199,11 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
     load() {},
     get changeTrackingMode() { return state.tracking; },
     body: {
-      getRange: () => new Range(0, state.text.length),
+      getRange: location => new Range(0, state.text.length).getRange(location ?? "Whole"),
       getTrackedChanges: () => ({ load() {}, items: state.revisions })
     },
-    getSelection: () => new Range(state.caret, state.selection ?? state.caret),
+    getSelection: () => state.selection !== null && state.selection < state.caret
+      ? new Range(state.selection, state.caret) : new Range(state.caret, state.selection ?? state.caret),
     onParagraphChanged: register("changed"), onParagraphAdded: register("added"),
     contentControls: { getByTag: tag => ({ items: state.controls.filter(control => control.tag === tag), load() {} }) }
   };

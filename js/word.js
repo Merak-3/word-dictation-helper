@@ -1,9 +1,10 @@
 import {
   matchTerm, insertedAt, scanLimit, findTrigger, isCurrentAnswer,
   tokenize, compare, startPractice, nextHint, followHint, recordHint, hintPassed, colorPlan
-} from "./practice.js?v=11";
+} from "./practice.js?v=12";
+import { findExplanation, explanationParagraphs } from "./explain.js?v=12";
 import { decodeColor, hintStamp, makeMark, originalColor, parseMark, rgb } from "./marks.js";
-import { createShortcutEditor } from "./shortcut-editor.js";
+import { createShortcutEditor } from "./shortcut-editor.js?v=12";
 
 const tag = "dictation-hint";
 const hintMark = "dictation-mark-hint", errorMark = "dictation-mark-error";
@@ -244,7 +245,7 @@ const readTrigger = wordStep("查找开头", async (context, entries, limit = sc
   if (!selection.isEmpty) return { selected: true };
   const parts = [...previous.filter(item => !item.isNullObject), prefix];
   const match = findTrigger(parts.map(item => item.text), entries);
-  return match && { ...match, range: parts[match.paragraph] };
+  return match && { ...match, range: parts[match.paragraph], caret };
 });
 
 // 只操作字体颜色。桌面 Word 还可以保留“自动”和主题色的语义，避免一律改为黑色。
@@ -492,7 +493,9 @@ async function paint(context, session, answer, settings, result) {
   return changes.size === 0;
 }
 
-export const actions = { DictationHint: "hint", DictationSubmit: "submit", DictationCancel: "clean" };
+export const actions = {
+  DictationHint: "hint", DictationSubmit: "submit", DictationCancel: "clean", DictationExplain: "explain"
+};
 
 export function createWordBridge(view, host = globalThis) {
   const { Office } = host;
@@ -527,8 +530,12 @@ export function createWordBridge(view, host = globalThis) {
       if (scope) await Word.run(scope, task);
       else await Word.run(task);
     }).catch(error => {
-      const steps = { hint: "插入提示", submit: "交卷标色", cancel: "清除灰字", clean: "清除标记" };
+      const steps = { hint: "插入提示", submit: "交卷标色", cancel: "清除灰字", clean: "清除标记", explain: "写出解释" };
       const details = reportError(error, steps[action] ?? "更新跟随");
+      if (action === "explain") {
+        message("操作未完成" + details + "。请检查当前段落是否可编辑，再试一次。", true);
+        return;
+      }
       message(action === "clean"
         ? "清理未完成" + details + "。请检查文档是否只读、控件是否锁定，然后重试一键清理。"
         : "操作未完成" + details + "。请把光标放在可编辑正文的作答末尾再试，必要时点击「一键清理」。", true);
@@ -549,6 +556,75 @@ export function createWordBridge(view, host = globalThis) {
     return hints;
   }
 
+  const explain = wordStep("写出解释", async context => {
+    if (session) {
+      await clearSessionHints(context);
+      session.visibleHint = session.following = null;
+    }
+    const selection = context.document.getSelection();
+    selection.load("text,isEmpty");
+    const point = selection.getRange("Start");
+    let paragraph = point.paragraphs.getFirst();
+    const start = paragraph.getRange("Start");
+    const prefix = start.expandTo(point);
+    const previous = paragraph.getPreviousOrNullObject();
+    let next = paragraph.getNextOrNullObject();
+    paragraph.load("text,style");
+    prefix.load("text");
+    next.load("text");
+    // 选中多段答案的前半部分时，也不能把笔记夹在答案中间。
+    const anchor = session?.anchor;
+    const first = anchor?.getRange("Start").paragraphs.getFirst().getRange("Start").compareLocationWith(start);
+    const last = anchor?.getRange("End").paragraphs.getFirst();
+    const later = last?.getRange("Start").compareLocationWith(start);
+    anchor?.load("text");
+    // 与读作答共用同步，明确选中文字时仍优先查选区。
+    const answer = session && await readAnswer(context, session, { selection });
+    if (!session) await context.sync();
+    const entries = view.entries();
+    // 紧跟触发括号的配对右括号时，光标刚刚离开作答，仍不能用这对括号查词。
+    const input = {
+      selection: selection.isEmpty ? null : selection.text,
+      before: prefix.text, after: paragraph.text.slice(prefix.text.length),
+      moreBefore: !previous.isNullObject, moreAfter: !next.isNullObject,
+      inAnswer: answer && (isCurrentAnswer(answer.text, entries) ||
+        (/[)）]$/u.test(answer.text) && isCurrentAnswer(answer.text.slice(0, -1), entries)))
+    };
+    let target = findExplanation(input, entries);
+    // 先在段内取词。只有需要排除跨段括号时才向相应方向扩展，最多各一次。
+    while (target.readBefore || target.readAfter) {
+      const before = target.readBefore;
+      const edge = paragraph.parentBody.getRange(before ? "Start" : "End");
+      const span = edge.expandTo(point);
+      span.load("text");
+      await context.sync();
+      input[before ? "before" : "after"] = span.text;
+      input[before ? "moreBefore" : "moreAfter"] = false;
+      target = findExplanation(input, entries);
+    }
+    const { entry } = target;
+    if (!entry) return message(target.message, true);
+    if (anchor && ["Before", "AdjacentBefore", "Equal"].includes(first.value) &&
+        ["After", "AdjacentAfter"].includes(later.value) && anchor.text.startsWith(session.bracket) &&
+        isCurrentAnswer(anchor.text.slice(1), entries)) {
+      paragraph = last;
+      paragraph.load("style");
+      next = paragraph.getNextOrNullObject();
+      next.load("text");
+      await context.sync();
+    }
+    if (!next.isNullObject && next.text.startsWith(entry.term + "：")) return message("下面已经有解释了");
+
+    // “后续段落样式”可能不同，逐段沿用原段落的本地样式名。不替换或重选用户的选区。
+    let after = paragraph;
+    for (const line of explanationParagraphs(entry)) {
+      after = after.insertParagraph(line, "After");
+      if (paragraph.style) after.style = paragraph.style;
+    }
+    await context.sync();
+    message("已在下方写出「" + entry.term + "」的解释。");
+  });
+
   const insertHint = wordStep("插入提示", async (context, answer, hint, settings, revision, replacing) => {
     const current = session;
     const check = answer.checkInsertion || checkInsertion(context, current, answer);
@@ -566,7 +642,7 @@ export function createWordBridge(view, host = globalThis) {
     return writeHint(context, current, answer, hint.text, settings.hintColor);
   });
 
-  const begin = wordStep("查找开头", async (context, prefix, entry, index = prefix.text.length - 1) => {
+  const begin = wordStep("查找开头", async (context, prefix, entry, index = prefix.text.length - 1, caret) => {
     const bracket = prefix.text[index];
     // 同段可能有多个同形括号。按匹配位置之前的出现次数选取，避免跟踪到答案内的括号。
     const ordinal = prefix.text.slice(0, index).split(bracket).length - 1;
@@ -575,7 +651,8 @@ export function createWordBridge(view, host = globalThis) {
     await context.sync();
     const found = hits.items.filter(hit => hit.text === bracket)[ordinal];
     if (!found) return false;
-    const anchor = found.getRange("Start").track();
+    const start = found.getRange("Start");
+    const anchor = (caret ? start.expandTo(caret) : start).track();
     await context.sync();
     try {
       if (session?.visibleHint) await clearSessionHints(context);
@@ -708,6 +785,7 @@ export function createWordBridge(view, host = globalThis) {
     prefix.load("text");
     // 在空段开头输入时，跟踪点本身可能随文字右移，比较其所在段的起点更可靠。
     const relation = lastStart?.getRange("Start").paragraphs.getFirst().getRange("Start").compareLocationWith(start);
+    const answerEnd = session?.anchor.getRange("End").compareLocationWith(start);
     // 跟随时把作答文字、段落和控件合并读取，给单独的取色批次留出时间。
     let answer;
     if (session?.following) answer = await readAnswer(context, session, { selection });
@@ -737,11 +815,19 @@ export function createWordBridge(view, host = globalThis) {
       const entry = matchTerm(prefix.text, view.entries());
       if (entry) return begin(context, prefix, entry);
     }
+    // 只在换到更后面的作答段落时延伸跟踪范围。提示和评分仍以左括号起点至实时光标为准。
+    if (session && selection.isEmpty && (changed || (!events && relation?.value !== "Equal")) &&
+        ["Before", "AdjacentBefore"].includes(answerEnd.value)) {
+      const anchor = session.anchor.expandTo(start).track();
+      session.anchor.untrack();
+      session.anchor = anchor;
+    }
     if (session?.following) await refreshFollowing(context, controls, revision, answer);
     else if (changed || source === "edit") await refresh(context);
   }
 
   async function execute(context, action) {
+    if (action === "explain") return explain(context);
     if (action === "cancel" || action === "clean") {
       const hints = await clearSessionHints(context);
       const currentFeatures = session?.features ?? { ...features };
@@ -772,7 +858,7 @@ export function createWordBridge(view, host = globalThis) {
         message("请取消选区，把光标放在作答末尾。");
         return;
       }
-      if (!match || !await begin(context, match.range, match.entry, match.index)) {
+      if (!match || !await begin(context, match.range, match.entry, match.index, match.caret)) {
         message("没找到默写的开头，请在词条后重新输入左括号");
         return;
       }

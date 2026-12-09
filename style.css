@@ -78,8 +78,8 @@ main { padding:18px 18px 26px }
 .key-edit .row { margin-top:10px }
 .key-conflict { color:var(--danger) }
 kbd { background:var(--key); border:1px solid var(--line); box-shadow:0 1px var(--line); border-radius:5px; padding:1px 6px; font:500 12px/1.55 -apple-system,"Segoe UI",sans-serif; min-width:24px; text-align:center }
-.share-cleanup h3 { margin:18px 0 4px }
-.share-cleanup p { margin:0 0 10px; font-size:13px }
+.practice-tool h3 { margin:18px 0 4px }
+.practice-tool p { margin:0 0 10px; font-size:13px }
 #clean { color:var(--accent); background:var(--wash) }
 .score { font-size:19px; color:var(--muted); font-variant-numeric:tabular-nums }
 .score strong { font-size:40px; color:var(--accent); line-height:1.15 }
@@ -92,6 +92,7 @@ input:not([type=checkbox],[type=radio],[type=color],[type=file]),textarea,select
 }
 textarea { min-height:82px; resize:vertical }
 #library label { display:block; font-weight:550; margin:15px 0 }
+#edit .minor { display:inline-block; font-weight:400 }
 #library .file-button { display:flex; position:relative; margin:12px 0 5px; color:var(--accent); overflow:hidden }
 input[type=file] { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer }
 #library #search { margin:14px 0 9px }
@@ -101,6 +102,7 @@ input[type=file] { position:absolute; inset:0; opacity:0; width:100%; cursor:poi
 .entry { padding:13px 0 }
 .entry strong { font-size:15px }
 .entry p { font-size:13px; margin:4px 0 0; white-space:pre-wrap }
+.entry small { display:block; margin-top:4px }
 .entry .row { gap:12px; justify-content:flex-end }
 .entry .link { flex:none; padding:0; min-height:26px; font-size:12px }
 .entry .remove { color:var(--danger) }
@@ -134,6 +136,10 @@ input[type=color]::-webkit-color-swatch { border:0; border-radius:4px }
   .hero,.shortcuts,.group { padding-left:10px; padding-right:10px }
   .row button { padding-left:5px; padding-right:5px }
   .connection { font-size:11px }
+}
+@media (max-width:260px) {
+  .keycaps { gap:3px }
+  kbd { padding-inline:3px; min-width:20px }
 }
 @media (max-width:225px) {
   [role=tab] svg,.connection { display:none }

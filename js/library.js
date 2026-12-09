@@ -1,4 +1,4 @@
-import { termKey } from "./practice.js?v=11";
+import { termKey } from "./practice.js?v=12";
 
 export const defaults = Object.freeze({
   hintMode: "firstLetter", autoHintAfterSpace: false,
@@ -6,16 +6,26 @@ export const defaults = Object.freeze({
   hintedColor: "#e58219", errorColor: "#d63638", hintColor: "#b0b6c0"
 });
 
-export function makeEntry(term, definition, history = {}) {
+export function makeEntry(term, definition, history = {}, brief = "", parts = []) {
   if (typeof term !== "string" || typeof definition !== "string" ||
       !term.trim() || !definition.trim() || /[\r\n]/.test(term.trim())) {
     throw new Error("请填写单行词条和非空释义。");
   }
-  return { term: term.trim(), definition: definition.trim(), history: {
+  const singleLine = value => typeof value === "string" && !/[\r\n\v\f\u2028\u2029]/.test(value.trim());
+  if (!singleLine(brief)) throw new Error("一句话解释必须是单行文字。");
+  if (!Array.isArray(parts) || !parts.every(singleLine)) {
+    throw new Error("组成部分必须是单行文字列表，每行一项。");
+  }
+  const items = parts.map(part => part.trim()).filter(Boolean);
+  if (items.length > 20) throw new Error("组成部分最多 20 项。");
+  const entry = { term: term.trim(), definition: definition.trim(), history: {
     attempts: Number.isSafeInteger(history?.attempts) ? history.attempts : 0,
     lastScore: Number.isFinite(history?.lastScore) ? history.lastScore : null,
     hints: Number.isSafeInteger(history?.hints) ? history.hints : 0
   } };
+  if (brief.trim()) entry.brief = brief.trim();
+  if (items.length) entry.parts = items;
+  return entry;
 }
 
 function readSettings(raw) {
@@ -46,7 +56,7 @@ function readData(text) {
   }
   return { version: 1, revision: Number.isSafeInteger(data.revision) ? data.revision : 0,
     settings: readSettings(data.settings),
-    entries: data.entries.map(row => makeEntry(row?.term, row?.definition, row?.history)) };
+    entries: data.entries.map(row => makeEntry(row?.term, row?.definition, row?.history, row?.brief, row?.parts)) };
 }
 
 export function readBackup(text) {
@@ -87,23 +97,33 @@ function rowsOf(text, delimiter) {
 export function parseEntries(text, format = "paste") {
   const delimiter = format === "csv" ? "," : (text.includes("\t") ? "\t" : "|");
   const rows = rowsOf(text, delimiter);
+  // Some Word table copies include a trailing empty cell delimiter.
+  if (delimiter === "\t") {
+    for (const row of rows) if (row.length === 5 && !row[4]) row.pop();
+  }
   if (/^(term|word|词条|单词|词语|词汇)$/i.test(rows[0]?.[0]) &&
-      /^(definition|meaning|释义|定义|解释|含义|意思)$/i.test(rows[0]?.[1])) rows.shift();
-  if (!rows.length) throw new Error("没有找到词条，请先添加两列内容。");
-  return rows.map((row, index) => {
-    // Some Word table copies include a trailing empty cell delimiter.
-    if (delimiter === "\t" && row.length === 3 && !row[2]) row.pop();
-    if (row.length !== 2 || !row.every(Boolean)) {
-      throw new Error("第 " + (index + 1) + " 条需要两列非空内容。请检查分隔符，CSV 中含逗号的释义请加双引号。");
+      /^(definition|meaning|释义|定义|解释|含义|意思)$/i.test(rows[0]?.[1])) {
+    const header = rows.shift();
+    if (header.length > 4 || (header[2] && !/^(brief|一句话解释|简介)$/i.test(header[2])) ||
+        (header[3] && !/^(parts|组成部分)$/i.test(header[3]))) {
+      throw new Error("表头依次为词条、释义、一句话解释、组成部分，后两列可省略。");
     }
-    return makeEntry(...row);
+  }
+  if (!rows.length) throw new Error("没有找到词条，请先添加词条和释义。");
+  return rows.map((row, index) => {
+    const [term, definition, brief, parts] = row;
+    if (!term || !definition || row.length > 4) {
+      throw new Error("第 " + (index + 1) + " 条需要 2–4 列，词条和释义不能为空。CSV 中含逗号的字段请加双引号。");
+    }
+    return makeEntry(term, definition, undefined, brief, parts?.split(/[;；]/));
   });
 }
 
 export function exportCSV(entries) {
   const escape = value => '"' + value.replaceAll('"', '""') + '"';
-  return "\uFEFFterm,definition\r\n" +
-    entries.map(row => escape(row.term) + "," + escape(row.definition)).join("\r\n") + "\r\n";
+  return "\uFEFFterm,definition,brief,parts\r\n" +
+    entries.map(row => [row.term, row.definition, row.brief ?? "", row.parts?.join("; ") ?? ""]
+      .map(escape).join(",")).join("\r\n") + "\r\n";
 }
 
 export function previewImport(existing, incoming) {
@@ -188,7 +208,9 @@ export function openLibrary(host, key) {
   // 面板保留 data 引用。单独保存基准，避免直接编辑释义或练习记录时改变它。
   const data = { version: 1 };
   function display({ entries, settings }) {
-    data.entries = entries.map(row => ({ ...row, history: { ...row.history } }));
+    data.entries = entries.map(row => ({
+      ...row, history: { ...row.history }, ...(row.parts && { parts: [...row.parts] })
+    }));
     data.settings = { ...settings };
   }
   display(base);

@@ -1,4 +1,4 @@
-import { defaultShortcuts, duplicateShortcut, shortcutError, shortcutFromEvent, shortcutNames } from "./shortcuts.js";
+import { defaultShortcuts, duplicateShortcut, shortcutError, shortcutFromEvent, shortcutNames } from "./shortcuts.js?v=12";
 
 const unsupported = "当前 Word 不支持修改快捷键。请更新 Word，或使用练习页按钮。";
 const isUnsupported = error => /NotSupported|NotImplemented|ApiNotFound/i.test(error?.code ?? error?.name);

@@ -95,6 +95,26 @@ test("启动读取实际键位，保存后从 Office 回读，新键生效、旧
   assert.equal(state.shortcutReads, 4);
 });
 
+test("解释键可以更改和恢复，录制时检查其他动作是否已占用", async () => {
+  const { state, editor, record, view, press, type } = await setup();
+  const id = "DictationExplain";
+  assert.equal(view.keys.values[id], "Ctrl+Alt+Shift+E");
+  record(hint, { ...ctrlAlt("KeyE"), shiftKey: true });
+  assert.match(view.keys.edit.error, /解释/);
+  editor.cancel();
+  record(id, ctrlAlt("KeyB"));
+  await editor.save();
+  assert.deepEqual(state.checks, [["Ctrl+Alt+B"]]);
+  await type("(apple)");
+  await press(defaultShortcuts[id]);
+  assert.equal(state.text, "(apple)");
+  await press("Ctrl+Alt+B");
+  assert.equal(state.text, "(apple)\rapple：One apple a day");
+  await editor.reset(id);
+  assert.equal(view.keys.values[id], defaultShortcuts[id]);
+  assert.deepEqual(state.writes, [{ [id]: "Ctrl+Alt+B" }, { [id]: null }]);
+});
+
 test("录制时旧键不执行，取消和录制结束后恢复；无效组合和同时按两个主键都不能保存", async () => {
   const { state, view, editor, record, type, press } = await setup();
   await type("apple（");

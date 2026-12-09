@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createWordBridge } from "../js/word.js";
-import { defaults, makeEntry } from "../js/library.js";
+import { defaults, makeEntry, parseEntries } from "../js/library.js";
 import { wordHost } from "./support/word-host.js";
 
 const marks = state => state.controls.filter(control => control.tag?.startsWith("dictation-mark-"));
@@ -22,6 +22,211 @@ async function setup(options) {
   await bridge.connect();
   return { ...model, settings, view, bridge, commands: model.state.commands };
 }
+
+async function economics(options) {
+  const model = await setup(options);
+  const entries = parseEntries([
+    "term,definition,brief,parts",
+    "market failure,市场失灵,市场未能有效配置资源。,monopoly; externalities; public goods; information asymmetry",
+    "monopoly,垄断,市场由一家企业控制。,",
+    "externalities,外部性,交易影响第三方。,",
+    "failure,失败,,"
+  ].join("\r\n"), "csv");
+  model.view.entries = () => entries;
+  return model;
+}
+
+const marketNotes = "\rmarket failure：市场未能有效配置资源。\r1. monopoly\r2. externalities" +
+  "\r3. public goods\r4. information asymmetry";
+
+test("括住词条不启动默写，快捷键写出解释和四个组成部分，可逐项再解释、去重、保留笔记", async () => {
+  const { state, type, view, press, bridge } = await economics();
+  for (const part of ["（", "market failure", "）"]) {
+    await type(part);
+    assert.equal(view.current, undefined);
+  }
+  const initial = state.text;
+  await press("Ctrl+Alt+Shift+E");
+  assert.equal(state.text, initial + marketNotes);
+  assert.equal(state.caret, initial.length);
+  assert.equal(state.selection, null);
+  assert.equal(state.controls.length, 0);
+  assert.equal(view.current, undefined);
+  await bridge.command("explain");
+  assert.match(view.notice, /下面已经有解释了/);
+  assert.equal(state.text, initial + marketNotes);
+
+  for (const [target, note] of [["monopoly", "monopoly：市场由一家企业控制。"],
+    ["2. externalities\r", "externalities：交易影响第三方。"], ["public goods", null]]) {
+    const before = state.text;
+    const start = before.indexOf(target), end = start + target.length;
+    state.caret = start;
+    state.selection = end;
+    await bridge.command("explain");
+    assert.equal(state.caret, start);
+    assert.equal(state.selection, end);
+    const boundary = before.indexOf("\r", start);
+    if (note) assert.equal(state.text, before.slice(0, boundary) + "\r" + note + before.slice(boundary));
+    else {
+      assert.match(view.notice, /词库里没有「public goods」，可以在词库里添加/);
+      assert.equal(state.text, before);
+    }
+  }
+  const notes = state.text;
+  await bridge.command("clean");
+  assert.equal(state.text, notes);
+  assert.equal(state.controls.length, 0);
+});
+
+test("下一段已有本人改写的解释时，根据词条前缀去重，不覆盖笔记", async () => {
+  const initial = "(apple)\rapple：我的笔记\r下一段";
+  const { state, view, bridge } = await setup({ initial });
+  state.caret = initial.indexOf("\r");
+  await bridge.command("explain");
+  assert.equal(state.text, initial);
+  assert.match(view.notice, /下面已经有解释了/);
+});
+
+test("选区、混用括号内的光标和最长后缀都在整段之后写笔记，保留选区方向、原色与后文", async () => {
+  for (const mode of ["selection", "inside", "suffix", "priority"]) {
+    const bracketed = mode === "inside" || mode === "priority";
+    const paragraph = bracketed ? "复习（Market Failure) 后文" : "复习 Market Failure 后文";
+    const { state, bridge } = await economics({ initial: paragraph + "\r下一段", shortcuts: false,
+      inheritHintColor: true, events: false });
+    const caret = paragraph.indexOf("Failure") + (mode === "inside" ? 2 : "Failure".length);
+    const selection = mode === "selection" ? paragraph.indexOf("Market") :
+      mode === "priority" ? paragraph.indexOf("Failure") : null;
+    state.caret = caret;
+    state.selection = selection;
+    state.colors.fill("#135792", 0, paragraph.length);
+    state.paragraphStyle = "复习笔记";
+    state.failColor = true;
+    await bridge.command("explain");
+    const notes = mode === "priority" ? "\rfailure：失败" : marketNotes;
+    assert.equal(state.text, paragraph + notes + "\r下一段", mode);
+    assert.equal(state.insertedParagraphs.length, mode === "priority" ? 1 : 5);
+    assert.ok(state.insertedParagraphs.every(item => item.style === "复习笔记"));
+    assert.equal(state.caret, caret);
+    assert.equal(state.selection, selection);
+    assert.ok(state.colors.slice(0, paragraph.length + notes.length).every(color => color === "#135792"));
+    assert.equal(state.colors.at(-1), "#000000");
+    assert.equal(state.controls.length, 0);
+    bridge.stopPolling();
+  }
+});
+
+test("过长或跨段的括号和选区只提示，未知词条不回退到括号或后缀", async () => {
+  const long = "字".repeat(101);
+  for (const [initial, caret, selection, missing] of [
+    ["（market\rfailure）"], ["（market\rfailure）", 3], ["market\rfailure", 0, 14],
+    // 光标前的 failure 本身在词库中，不能把跨段括号误当成普通后缀。
+    ["（market\rfailure\r结尾）", "（market\rfailure".length],
+    ["（market\r中间段\rfailure）", "（market\r中间段\rfailure".length],
+    ["（failure\r中间段\r结尾）", "（failure".length],
+    ["（开头\r甲\rfailure\r乙\r结尾）", "（开头\r甲\rfailure".length],
+    ["(" + long + ")"], [long, 0, long.length], ["（market failure）", 1, 7, "market"],
+    ["（system failure）", undefined, null, "system failure"]
+  ]) {
+    const { state, view, commands } = await economics({ initial });
+    state.caret = caret ?? initial.length;
+    state.selection = selection ?? null;
+    await commands.DictationExplain();
+    if (missing) assert.ok(view.notice.includes("词库里没有「" + missing + "」，可以在词库里添加"), initial);
+    else assert.match(view.notice, /请只括住或选中一个词条/, initial);
+    assert.equal(state.text, initial);
+    assert.equal(state.caret, caret ?? initial.length);
+    assert.equal(state.selection, selection ?? null);
+  }
+});
+
+test("默写中解释先清灰字，光标前的词可以查，后续提示和交卷不把笔记算进作答", async () => {
+  const { state, view, type, bridge, settings } = await setup();
+  Object.assign(settings, { hintMode: "wholeWord", autoHintAfterSpace: true });
+  await type("apple（");
+  await type("\rOne apple");
+  const answer = state.text;
+  await bridge.command("hint");
+  assert.equal(hints(state)[0].text, "a");
+  await bridge.command("explain");
+  const note = "\rapple：One apple a day keeps the doctor away";
+  assert.equal(state.text, answer + note);
+  assert.equal(hints(state).length, 0);
+  assert.equal(state.caret, answer.length);
+  assert.deepEqual(view.current, { term: "apple", hintCount: 1 });
+  await type(" ");
+  assert.equal(hints(state).length, 0);
+  await bridge.command("hint");
+  assert.equal(hints(state)[0].text, "a");
+  await type("a day keeps the doctor away");
+  await bridge.command("submit");
+  assert.equal(view.results.result.correct, 8);
+  assert.equal(view.results.hintCount, 2);
+  assert.equal(state.text, answer + " a day keeps the doctor away" + note);
+});
+
+test("回头查多段作答中的词时，解释放在作答末段之后，交卷不把笔记算成多写", async () => {
+  const answer = "apple（One apple\ra day keeps the doctor away";
+  for (const mode of ["events", "poll", "resume"]) {
+    const { state, type, view, bridge } = await setup({
+      events: mode !== "poll", initial: mode === "resume" ? answer : ""
+    });
+    if (mode === "resume") await bridge.command("hint");
+    else {
+      await type("apple（");
+      await type(answer.slice("apple（".length));
+    }
+    state.caret = answer.lastIndexOf("apple");
+    state.selection = state.caret + 5;
+    await bridge.command("explain");
+    await bridge.command("explain");
+    assert.match(view.notice, /下面已经有解释了/);
+    assert.equal(state.text, answer + "\rapple：One apple a day keeps the doctor away", mode);
+    assert.equal(state.caret, answer.lastIndexOf("apple"));
+    assert.equal(state.selection, state.caret + 5);
+    state.selection = null;
+    state.caret = answer.length;
+    await bridge.command("submit");
+    assert.equal(view.results.result.correct, 8);
+    assert.deepEqual(view.results.result.extra, []);
+    assert.deepEqual(marks(state), []);
+    assert.equal(state.tracked.size, mode === "poll" ? 1 : 0);
+    bridge.stopPolling();
+  }
+});
+
+test("作答中的光标不拿触发括号查词，明确选中作答文字仍能解释", async () => {
+  const { state, type, view, bridge } = await setup();
+  await type("apple（");
+  await type("春天）");
+  const original = state.text;
+  for (const caret of [original.indexOf("春") + 1, original.length]) {
+    state.caret = caret;
+    await bridge.command("explain");
+    assert.equal(state.text, original, "光标位置 " + caret);
+    assert.equal(state.caret, caret);
+  }
+  state.caret = original.indexOf("春");
+  state.selection = state.caret + 2;
+  await bridge.command("explain");
+  assert.equal(state.text, original + "\r春天：春风");
+  assert.equal(view.current.term, "apple");
+  state.selection = null;
+  state.caret = state.text.length;
+  await type("\r（春天）");
+  await bridge.command("explain");
+  assert.ok(state.text.endsWith("\r（春天）\r春天：春风"));
+});
+
+test("Word 拒绝写段落时报告写出解释和实际错误码", async t => {
+  const warnings = t.mock.method(console, "warn", () => {});
+  const { state, view, bridge } = await setup({ initial: "(apple)" });
+  state.paragraphError = Object.assign(Error("Protected"), { code: "AccessDenied" });
+  await bridge.command("explain");
+  assert.equal(state.text, "(apple)");
+  assert.equal(view.warningShown, true);
+  assert.match(view.notice, /写出解释：AccessDenied/);
+  assert.equal(warnings.mock.calls[0].arguments[0], "Word 写出解释");
+});
 
 async function letterPractice(autoHintAfterSpace = false, options) {
   const model = await setup(options);
@@ -1364,7 +1569,7 @@ test("无标题的旧版灰字即使看似未改也只解除控件，保留原�
   assert.equal(state.controls.length, 0);
 });
 
-for (const action of ["clean", "cancel", "submit", "hint", "refresh", "new", "hintMode"]) {
+for (const action of ["clean", "cancel", "submit", "hint", "explain", "refresh", "new", "hintMode"]) {
   test("旧版整词提示里输入的正文不被删除，切换面板后仍提示核对 · " + action, async () => {
     const { state, type, bridge, settings, view, editLegacyHint, change } = await setup();
     settings.hintMode = "wholeWord";
@@ -1377,6 +1582,10 @@ for (const action of ["clean", "cancel", "submit", "hint", "refresh", "new", "hi
     await bridge.command("hint");
     const control = editLegacyHint("保留这段话");
     const before = state.text;
+    if (action === "explain") {
+      state.caret = 0;
+      state.selection = "apple".length;
+    }
     if (action === "refresh") await change();
     else if (action === "new") await type("\r春天（");
     else if (action === "hintMode") {
@@ -1388,6 +1597,7 @@ for (const action of ["clean", "cancel", "submit", "hint", "refresh", "new", "hi
     assert.equal(view.warningShown, true);
     assert.match(view.notice, /有 1 处提示内容被保留，请核对灰字附近的文字.*灰色/);
     if (action === "submit") assert.ok(view.results);
+    if (action === "explain") assert.ok(state.text.startsWith(before + "\rapple："));
     if (action === "new") assert.equal(view.current.term, "春天");
     if (action === "hint") assert.equal(view.current.hintCount, 2);
   });

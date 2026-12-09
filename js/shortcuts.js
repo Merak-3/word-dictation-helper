@@ -1,9 +1,12 @@
 // 只在无法读取 Office 键位时展示默认值，也用于检查“恢复默认”是否会造成重复。
 // manifest.test.js 对照 shortcuts.json 校验这张表。
 export const defaultShortcuts = {
-  DictationHint: "Ctrl+Alt+H", DictationSubmit: "Ctrl+Alt+J", DictationCancel: "Ctrl+Alt+X"
+  DictationHint: "Ctrl+Alt+H", DictationSubmit: "Ctrl+Alt+J", DictationCancel: "Ctrl+Alt+X",
+  DictationExplain: "Ctrl+Alt+Shift+E"
 };
-export const shortcutNames = { DictationHint: "提示", DictationSubmit: "交卷", DictationCancel: "一键清理" };
+export const shortcutNames = {
+  DictationHint: "提示", DictationSubmit: "交卷", DictationCancel: "一键清理", DictationExplain: "解释"
+};
 
 const modifiers = ["Ctrl", "Alt", "Cmd", "Shift"];
 const aliases = new Map([

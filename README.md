@@ -2,6 +2,8 @@
 
 在 Word 正文输入 `apple（`，就能凭记忆写出释义。卡住时，默认按一次看首字母，再按一次看完整单词。交卷后，Word 标出错词和多写的词，面板告诉你漏了什么。
 
+查概念时，输入 `（market failure）`，按「解释」就能在下方写出一句话解释和组成部分。也可以直接选中正文里的词条。解释只查本机词库，不联网查询，也不调用 AI。
+
 面向 **Word for Mac 16.115.3**。安装只需要浏览器、访达和 Word。使用已发布的安装页时，直接从[第二步](#download)开始。自己发布需要一个 GitHub 账号，练习时无需登录插件，也不用安装开发工具。
 
 > **先保护自己的词库。** 网站里只放插件和示例。个人词库与练习设置保存在当前 Mac 的 Word 网页存储中。自定义快捷键由 Microsoft 365 单独保存。换电脑、更换网址、清理缓存或重装 Office 前，请先[导出 JSON 备份](#backup)。请勿把自己的词库、备份或练习文档上传到 GitHub。
@@ -57,7 +59,7 @@
 
 本指南的示例使用默认快捷键。改过键时，请按「练习」页显示的实际组合。
 
-1. 点面板的 **载入示例 → 确认导入**。也可在「词库 → 批量导入 → 选择本机文件」选刚下载的 `sample.csv`。预览共 5 条，第一次导入后可以在词库里找到 `apple`。
+1. 点面板的 **载入示例 → 确认导入**。也可在「词库 → 批量导入 → 选择本机文件」选刚下载的 `sample.csv`。预览共 7 条，包含 `apple`、`market failure` 和 `monopoly`。
 2. 点击 Word 正文，在新的一行输入 `apple（`。中间没有空格，只打左括号。等待面板显示「正在默写」和 **apple**。此时词库暂时锁定，不显示正确释义。
 3. 在正文按回车换行，输入 `One`，再打一个空格。按一次 **Control + Option + H**，光标后只出现灰色 `a`，再按一次变为灰色 `apple`。光标留在灰字前。自行打出 `apple`，灰字会消失，自己输入的 `apple` 显示为提示色。
 4. 接着输入 ` a night the doctor away`（开头有一个空格）。这次故意把 `day` 写成 `night`，并漏写 `keeps`。把光标留在 `away` 后，按 **Control + Option + J**。
@@ -67,7 +69,28 @@
 | --- | --- | --- | --- |
 | ![练习首页](docs/images/welcome.png) | ![预览五条词条](docs/images/preview.png) | ![练习只展示词条](docs/images/active.png) | ![交卷显示得分和漏词](docs/images/result.png) |
 
-以上图片来自浏览器中的模拟 Word 环境，Mac 的字体和菜单位置可能不同。
+以上图片来自旧版模拟 Word 环境，示例词库当时有 5 条。新版还增加了「解释」按钮。
+
+### 在正文中写出解释和组成部分
+
+1. 载入示例后，另起一段输入 `（market failure）`。把光标留在右括号后，或放在括号里面。英文括号 `(market failure)` 也可以，中英文可混用。左括号在词条前面，不会启动默写。
+2. 按 **Control + Option + Shift + E**，或点「练习 → 解释」。光标留在原处，当前段落下方会多出五段笔记。
+
+   ```text
+   market failure：市场无法有效配置资源的现象。
+   1. monopoly
+   2. externalities
+   3. public goods
+   4. information asymmetry
+   ```
+
+3. 也可以用鼠标或 Shift 加方向键选中正文中的 `market failure`，再按「解释」。有选区时优先查选中的文字，操作后选区保留。试着选中刚写出的 `1. monopoly` 整行或只选 `monopoly`，再按一次，就能在它下面看到解释。其他组成部分也可这样查，只要词库里有对应词条。
+
+没有选区和成对括号时，插件会查当前段落中紧贴光标左侧的最长完整词条。没填「一句话解释」时，用释义第一句，最多 120 个字符。
+
+**默写中查词**时，请直接选中词条，或把光标放在词条末尾。插件会撤下灰字，保留当前练习。如果答案已写了几段，回头查前面的词时，笔记会放在作答末段之后。取消选区，把光标放回作答末尾，即可继续提示或交卷。
+
+这些笔记是普通正文，**一键清理会保留它们**。想撤销刚写的内容，在 Word 里按 **⌘ Z**（Windows 用 **Ctrl + Z**）。
 
 ### 快捷键（可在设置页修改）
 
@@ -77,16 +100,19 @@
 | --- | --- | --- | --- |
 | 提示（可启动或重新开始连续提示） | Control + Option + H | Ctrl + Alt + H | 提示 |
 | 交卷 | Control + Option + J | Ctrl + Alt + J | 交卷 |
+| 解释 | Control + Option + Shift + E | Ctrl + Alt + Shift + E | 解释 |
 | 一键清理整篇文档 | Control + Option + X | Ctrl + Alt + X | 一键清理 |
+
+解释键按[微软的加载项组合键建议](https://learn.microsoft.com/en-us/office/dev/add-ins/design/keyboard-shortcuts#avoid-key-combinations-in-use-by-other-add-ins)加入 Shift。在[微软列出的 Word 默认快捷键](https://support.microsoft.com/en-us/accessibility/word/keyboard-shortcuts-in-word)中未发现相同组合。系统辅助功能和其他加载项也可能占用按键，可以按下面的方法改键。
 
 **把提示键改成 Control + Option + K**
 
 1. 在 Word 登录 Microsoft 365。打开 **默写助手 → 设置**，往下找到 **正文快捷键**，在「提示」这一行点 **更改**。
 2. 让焦点留在面板中，同时按下 **Control + Option + K**。确认「新组合」显示正确后，点 **保存**。按错可以直接重按。点「取消」、切换标签页或离开面板都会放弃未保存的录制。
 3. 如果 Word 或其他加载项已占用这个组合，点 **取消** 换一个，或点 **仍然保存**。第一次在正文使用时，Word 可能会让你选择执行哪个操作。
-4. 在「练习」页核对新键位。点回正文，输入 `apple（`，用新组合试一次。原来的 H 组合不再触发提示。要改回 H，在「设置」里点「提示」这一行的 **恢复默认**。交卷和一键清理也可分别修改。
+4. 在「练习」页核对新键位。点回正文，输入 `apple（`，用新组合试一次。原来的 H 组合不再触发提示。要改回 H，在「设置」里点「提示」这一行的 **恢复默认**。交卷、解释和一键清理也可分别修改。
 
-录制时会暂停本插件的快捷键。主键可用一个字母、数字、减号、下划线或加号，配合 Control、Option 或 Mac 上的 ⌘，也可同时加 Shift。单独的字母、仅加 Shift、Tab、回车和方向键都不能用。三个操作的组合不能重复。网页版 Word 还会保留剪切、复制、粘贴等浏览器快捷键。
+录制时会暂停本插件的快捷键。主键可用一个字母、数字、减号、下划线或加号，配合 Control、Option 或 Mac 上的 ⌘，也可同时加 Shift。单独的字母、仅加 Shift、Tab、回车和方向键都不能用。四个操作的组合不能重复。网页版 Word 还会保留剪切、复制、粘贴等浏览器快捷键。
 
 自定义键位由 Microsoft 365 按账号漫游，**Mac、Windows 和网页版分别保存**。在同一平台重新打开 Word 后，面板从 Office 读取当前组合。快捷键不写入本机词库，也不随 JSON 备份导出或恢复。[微软的改键与保存说明](https://learn.microsoft.com/en-us/office/dev/add-ins/design/keyboard-shortcuts#turn-on-shortcut-customization-for-specific-users)
 
@@ -153,20 +179,24 @@
 
 「词库」里可新增、编辑、搜索词条或释义。点「删除」后还要确认一次。词条可以包含多个单词，`Apple` 与 `apple` 算同一个词条。
 
-**粘贴两列**　在 Excel 或 Word 里选中两列，左侧词条、右侧释义。按 ⌘ C，然后在「词库 → 批量导入」下方文本框按 ⌘ V，点「预览导入」。手工输入也可以每行用一根竖线分隔。
+新增或编辑时，必填「词条」和「释义」。选填的「一句话解释」写在一行内。「组成部分」每行写一个，最多 20 项。想单独查某个组成部分时，给它另建一条词条。
+
+**粘贴 2–4 列**　在 Excel 或 Word 表格中，依次排好词条、释义、一句话解释、组成部分。后两列可省略。只填组成部分时将第三列留空。第四列里用英文或中文分号隔开各项。复制表格后，在「词库 → 批量导入」里粘贴，点「预览导入」。手工输入也可用竖线分列。
 
 ```text
 apple | One apple a day keeps the doctor away
-春天 | 一年中的第一个季节
+monopoly | A market with a single seller. | 一个卖家独占市场。
+market failure | Markets fail to allocate resources efficiently. | 市场无法有效配置资源的现象。 | monopoly；externalities；public goods；information asymmetry
 ```
 
 **导入 CSV**　表格软件中选「另存为 → CSV UTF-8」，再点「选择本机文件」。可省略表头。含逗号、双引号或换行的字段用双引号包住，字段内的一个双引号写成两个。可以参考 [sample.csv](sample.csv)。
 
 ```csv
-term,definition
-apple,One apple a day keeps the doctor away
-public administration,"The study of government, policy and public services"
-示例,"He said ""hello""."
+term,definition,brief,parts
+apple,One apple a day keeps the doctor away,,
+public administration,"The study of government, policy and public services",,
+market failure,Markets fail to allocate resources efficiently.,市场无法有效配置资源的现象。,monopoly; externalities; public goods; information asymmetry
+monopoly,A market with a single seller.,一个卖家独占市场。,
 ```
 
 **确认重复项**　预览会显示总数、与已有词条重复的数量及文件内重名情况。默认「覆盖」用新内容更新同名词条，文件内保留最后一条。「跳过」保留原有内容，文件内保留第一条。点击「确认导入」后才写入，未涉及的原词条会保留。
@@ -174,12 +204,18 @@ public administration,"The study of government, policy and public services"
 <a id="backup"></a>
 ## 备份、恢复和更新
 
-1. 打开「词库 → 导出备份」。要换电脑、重装或升级，优先点 **导出 JSON**，保留词库及本机练习设置。快捷键由 Microsoft 365 单独保存。只需要两列表格时点 **导出 CSV**。在「下载」文件夹确认文件已保存并且大小不为零。
+1. 打开「词库 → 导出备份」。要换电脑、重装或升级，优先点 **导出 JSON**，保留完整词库及本机练习设置。快捷键由 Microsoft 365 单独保存。需要四列表格时点 **导出 CSV**。新版仍能导入旧的两列 CSV 和第 1 版 JSON 备份。在「下载」文件夹确认文件已保存并且大小不为零。
 2. 如果 Word 没有下载，点击「选中全部内容」，按 ⌘ C。打开 Mac 的「文本编辑」，新建文档，选「格式 → 制作纯文本」，再粘贴并以 UTF-8 保存。文件名用 `dictation-backup.json` 或 `dictation-backup.csv`，去掉多余的 `.txt`。
 3. 恢复时在「词库 → 批量导入 → 选择本机文件」里选备份。JSON 默认勾选「同时恢复备份中的设置」。核对预览，选择重名处理方式，再确认导入。要完整复原到新设备，请在空词库中导入 JSON。
 4. 更新时，在原仓库上传新版文件，保持原网址。等待 Pages 完成发布，再从安装页下载新清单，退出 Word，替换 `wef` 里的旧清单，重新打开 Word。旧词库如未显示，按第 3 步导入备份。
 
 ## 常见问题
+
+**按「解释」后，下面没有新文字怎么办？**
+
+- 看到「下面已经有解释了」时，下一段已用同一个词条和全角冒号开头。插件不会重复插入，也不会覆盖你改过的笔记。
+- 看到「请只括住或选中一个词条」时，请把括号里的文字或选区限制在同一段的 100 个字符以内。选中编号项时可以带上 `1. ` 或 `2、`。
+- 看到「词库里没有」时，请检查拼写并在词库里补上该词。列在组成部分里的词不会自动建立词条。示例中的 `monopoly` 可以继续查，`externalities` 需要自己补充。
 
 **可以同时打开多个默写助手面板吗？**
 
@@ -217,7 +253,7 @@ public administration,"The study of government, policy and public services"
 
 **快捷键没有反应**
 
-先点正文，按「练习」页显示的组合，注意区分 Control 和 ⌘。遇到冲突对话框，选择「默写助手」对应的 Hint、Submit 或 Cancel。清理键沿用原来的 Cancel 名称。
+先点正文，按「练习」页显示的组合，注意区分 Control 和 ⌘。遇到冲突对话框，选择「默写助手」对应的 Hint、Submit、解释或 Cancel。清理键沿用原来的 Cancel 名称。
 
 如果显示 **有冲突，未生效**，可以换个组合。想重新选择时，在 Word 顶部搜索框查找 **Reset Office Add-in Shortcut Preferences**，有的版本写作 **Reset Office Add-ins shortcut preferences**。这个命令会重置所有加载项的快捷键冲突选择。执行后，在正文再次按键，选中默写助手，再到「设置」点「重新读取快捷键」。若搜不到，可从「自定义功能区」的所有命令中查找。[微软快捷键和冲突处理说明](https://learn.microsoft.com/en-us/office/dev/add-ins/design/keyboard-shortcuts)
 

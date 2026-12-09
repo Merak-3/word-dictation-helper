@@ -14,7 +14,10 @@ export function insertedAt(previous, current, index) {
 
 export function matchTerm(beforeCaret, entries) {
   if (!/[（(]$/u.test(beforeCaret)) return null;
-  const before = beforeCaret.slice(0, -1);
+  return matchTermSuffix(beforeCaret.slice(0, -1), entries);
+}
+
+export function matchTermSuffix(before, entries) {
   let best = null;
   for (const entry of entries) {
     const length = entry.term.length;

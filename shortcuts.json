@@ -3,11 +3,13 @@
   "actions": [
     { "id": "DictationHint", "type": "ExecuteFunction", "name": "Hint" },
     { "id": "DictationSubmit", "type": "ExecuteFunction", "name": "Submit" },
-    { "id": "DictationCancel", "type": "ExecuteFunction", "name": "Cancel" }
+    { "id": "DictationCancel", "type": "ExecuteFunction", "name": "Cancel" },
+    { "id": "DictationExplain", "type": "ExecuteFunction", "name": "解释" }
   ],
   "shortcuts": [
     { "action": "DictationHint", "key": { "default": "Ctrl+Alt+H", "mac": "Ctrl+Option+H" } },
     { "action": "DictationSubmit", "key": { "default": "Ctrl+Alt+J", "mac": "Ctrl+Option+J" } },
-    { "action": "DictationCancel", "key": { "default": "Ctrl+Alt+X", "mac": "Ctrl+Option+X" } }
+    { "action": "DictationCancel", "key": { "default": "Ctrl+Alt+X", "mac": "Ctrl+Option+X" } },
+    { "action": "DictationExplain", "key": { "default": "Ctrl+Alt+Shift+E", "mac": "Ctrl+Option+Shift+E" } }
   ]
 }

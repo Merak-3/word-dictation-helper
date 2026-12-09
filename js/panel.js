@@ -1,7 +1,7 @@
-import { termKey } from "./practice.js?v=11";
-import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=11";
-import { createWordBridge } from "./word.js?v=11";
-import { shortcutLabels, shortcutNames } from "./shortcuts.js";
+import { termKey } from "./practice.js?v=12";
+import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=12";
+import { createWordBridge } from "./word.js?v=12";
+import { shortcutLabels, shortcutNames } from "./shortcuts.js?v=12";
 import { download } from "./download.js";
 
 const $ = id => document.getElementById(id);
@@ -190,6 +190,8 @@ function practice(active, report) {
   $("tab-library").title = practicing ? "交卷或取消后可以查看词库" : "";
   $("solution").replaceChildren();
   $("active").hidden = !active;
+  $("explain-help").hidden = practicing;
+  $("explain-active").hidden = !practicing;
   $("welcome").hidden = !!active || !!report;
   $("report").hidden = !report;
   $("current-term").textContent = active?.term ?? "";
@@ -203,7 +205,7 @@ function connection(state, warning) {
   const connected = state === "ready" || state === "poll";
   $("connection").textContent = { ready: "已连接", poll: "兼容模式", offline: "未连接" }[state];
   $("connection").classList.toggle("connected", connected);
-  $("clean").disabled = !connected;
+  $("clean").disabled = $("explain").disabled = !connected;
   $("resume-hint").disabled = $("resume-submit").disabled = !connected;
   note("host-warning", warning);
 }
@@ -225,7 +227,7 @@ window.addEventListener("keydown", event => {
 window.addEventListener("keyup", word.shortcuts.keyUp, true);
 window.addEventListener("blur", word.shortcuts.cancel);
 document.addEventListener("visibilitychange", () => { if (document.hidden) word.shortcuts.cancel(); });
-for (const action of ["hint", "submit", "cancel"]) $(action).onclick = () => word.command(action);
+for (const action of ["hint", "submit", "cancel", "explain"]) $(action).onclick = () => word.command(action);
 for (const action of ["hint", "submit"]) $("resume-" + action).onclick = $(action).onclick;
 $("clean").onclick = async () => {
   const button = $("clean");
@@ -268,6 +270,8 @@ function entryNode(entry) {
   const node = element("article", "", "entry");
   node.dir = "auto";
   node.append(element("strong", entry.term), element("p", entry.definition));
+  if (entry.brief) node.append(element("small", "一句话解释 · " + entry.brief, "minor"));
+  if (entry.parts?.length) node.append(element("small", "组成部分 · " + entry.parts.join("、"), "minor"));
   return node;
 }
 function renderEntries() {
@@ -303,6 +307,8 @@ function editEntry(row) {
   $("edit-title").textContent = row ? "编辑词条" : "新增词条";
   $("term").value = row?.term ?? "";
   $("definition").value = row?.definition ?? "";
+  $("brief").value = row?.brief ?? "";
+  $("parts").value = row?.parts?.join("\n") ?? "";
   showLibrary("edit");
   $("term").focus();
 }
@@ -312,7 +318,8 @@ $("edit").onsubmit = async event => {
   if (practicing || !editing) return;
   try {
     const { row: original, snapshot } = editing;
-    const row = makeEntry($("term").value, $("definition").value, original?.history);
+    const row = makeEntry($("term").value, $("definition").value, original?.history,
+      $("brief").value, $("parts").value.split("\n"));
     if (snapshot.entries.some(item => item !== original && termKey(item.term) === termKey(row.term))) {
       throw new Error("词条已存在，请编辑原词条。大小写不区分。");
     }
@@ -365,7 +372,7 @@ async function loadFile(getText, isBackup = false) {
 }
 function sample() {
   return loadFile(async () => {
-    const res = await fetch("./sample.csv");
+    const res = await fetch("./sample.csv?v=12");
     if (!res.ok) throw new Error("示例加载失败，请检查网站中的 sample.csv。");
     return res.text();
   });
