@@ -25,6 +25,38 @@ export function matchTerm(beforeCaret, entries) {
   return best;
 }
 
+export const scanLimit = 5;
+
+// 段落按正文顺序排列，最后一段只含光标前的文字。两种括号共用一个计数器。
+function scanBrackets(paragraphs, entries, first) {
+  let depth = 0;
+  for (let p = paragraphs.length - 1; p >= first; p--) {
+    const text = paragraphs[p];
+    for (let i = text.length - 1; i >= 0; i--) {
+      if (text[i] === ")" || text[i] === "）") depth++;
+      if (text[i] !== "(" && text[i] !== "（") continue;
+      if (depth) {
+        depth--;
+        continue;
+      }
+      const entry = matchTerm(text.slice(0, i + 1), entries);
+      if (entry) return { trigger: { entry, paragraph: p, index: i }, depth };
+    }
+  }
+  return { trigger: null, depth };
+}
+
+export function findTrigger(paragraphs, entries) {
+  return scanBrackets(paragraphs, entries, Math.max(0, paragraphs.length - scanLimit)).trigger;
+}
+
+// 只在手动请求时检查已读到的作答。已跟踪的长答案不受补登记的五段限制。
+export function isCurrentAnswer(answer, entries) {
+  if (!/[()（）]/u.test(answer)) return true;
+  const { trigger, depth } = scanBrackets(answer.split(/\r\n?|\n/u), entries, 0);
+  return !trigger && depth === 0; // 有更新的开头，或原来的左括号已被配对。
+}
+
 const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー々]/u;
 const edges = /^\p{P}+|\p{P}+$/gu;
 

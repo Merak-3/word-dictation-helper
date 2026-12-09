@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  matchTerm, insertedAt, tokenize, compare, hintText, startPractice, nextHint, followHint, recordHint, hintPassed, colorPlan
+  matchTerm, insertedAt, findTrigger, isCurrentAnswer, tokenize, compare, hintText,
+  startPractice, nextHint, followHint, recordHint, hintPassed, colorPlan
 } from "../js/practice.js";
 import { parseEntries, defaults } from "../js/library.js";
 
@@ -32,6 +33,30 @@ test("选择和在别处修改不会把旧括号当成新输入", () => {
   assert.equal(insertedAt("apple以前", "apple(以前", 5), true);
   assert.equal(insertedAt("apple", "apple（", 5), true);
   assert.equal(insertedAt("apple(", "apple（", 5), true);
+});
+
+test("往前找最近的完整词条，跳过嵌套、混配和非词条左括号", () => {
+  for (const text of ["apple（One apple (a fruit) a day", "apple(One (not a term",
+    "apple（One (York（something)）", "apple(One pineapple( New York (", "apple((a) (b)"]) {
+    assert.deepEqual(findTrigger([text], entries), { entry: apple, paragraph: 0, index: 5 }, text);
+  }
+  for (const text of ["apple(One apple a day）keeps", "apple（One)", "pineapple(", "apple (", ""]) {
+    assert.equal(findTrigger([text], entries), null, text);
+  }
+  const lines = ["apple（One", "…NEW YORK(inside (", "春天（nested）)"];
+  assert.deepEqual(findTrigger(lines, entries), {
+    entry: entries.find(row => row.term === "New York"), paragraph: 1, index: 9
+  });
+});
+
+test("括号可跨段配对，空段也计入含光标段在内的五段上限", () => {
+  const lines = ["apple（", "One (", "", "a fruit）", "a day"];
+  assert.equal(findTrigger(lines, entries).entry, apple);
+  assert.equal(findTrigger([...lines, ""], entries), null);
+  assert.equal(findTrigger(["旧题", ...lines], entries).paragraph, 1);
+  assert.equal(isCurrentAnswer("One (春天（x)\ry） (not a term", entries), true);
+  assert.equal(isCurrentAnswer("One\r春天（春", entries), false);
+  assert.equal(isCurrentAnswer("One）后文", entries), false);
 });
 
 test("英文去掉首尾标点，保留内部撇号、连字符和原始字符位置", () => {

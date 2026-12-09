@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="style.css?v=4">
   <!-- Word 的任务窗格与快捷键运行时共用此页。 -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <script type="module" src="js/panel.js?v=4"></script>
+  <script type="module" src="js/panel.js?v=5"></script>
 </head>
 <body class="pane">
   <header class="pane-head">
@@ -41,7 +41,10 @@
         </div>
         <div id="example" hidden>
           <div class="paper"><span id="example-term"></span><span class="cursor">（</span></div>
-          <p>左括号紧跟词条，可用半角或全角。</p>
+          <p>只打左括号。已经写了答案？把光标放在作答末尾，直接点提示或交卷。</p>
+          <div class="row">
+            <button id="resume-hint" disabled>提示</button><button id="resume-submit" class="primary" disabled>交卷</button>
+          </div>
         </div>
       </div>
       <div id="active" class="hero" hidden>

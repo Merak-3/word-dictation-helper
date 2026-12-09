@@ -5,7 +5,7 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
   let nextId = 0;
   const state = {
     text: initial, caret: initial.length, controls: [], tracked: new Set(), colors: Array(initial.length).fill("#000000"),
-    commands: {}, handlers: {}, selection: null, selections: 0, replacements: 0,
+    commands: {}, handlers: {}, selection: null, selections: 0, replacements: 0, previousReads: [], syncCount: 0,
     bookmarks: new Map(), tracking: "Off", revisions: [],
     attributes: Array.from(initial.split(""), () => ({}))
   };
@@ -55,6 +55,15 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
         range.uniqueLocalId = "p" + start;
         return range;
       } };
+    }
+    getPreviousOrNullObject() {
+      state.previousReads.push(state.syncCount);
+      if (this.isNullObject || this.start === 0) {
+        const empty = new Range(0);
+        empty.isNullObject = true;
+        return empty;
+      }
+      return new Range(this.start - 1).paragraphs.getFirst();
     }
     get font() {
       const range = this;
@@ -144,7 +153,7 @@ export function wordHost({ events = true, initial = "", shortcuts = true, failEv
     onParagraphChanged: register("changed"), onParagraphAdded: register("added"),
     contentControls: { getByTag: tag => ({ items: state.controls.filter(control => control.tag === tag), load() {} }) }
   };
-  const context = { document, sync: async () => { await state.onSync?.(); } };
+  const context = { document, sync: async () => { state.syncCount++; await state.onSync?.(); } };
   const host = {
     Word: { run: async (...args) => args.at(-1)(context) },
     Office: {

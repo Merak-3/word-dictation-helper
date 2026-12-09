@@ -1,6 +1,7 @@
 import {
-  matchTerm, insertedAt, tokenize, compare, startPractice, nextHint, followHint, recordHint, hintPassed, colorPlan
-} from "./practice.js?v=4";
+  matchTerm, insertedAt, scanLimit, findTrigger, isCurrentAnswer,
+  tokenize, compare, startPractice, nextHint, followHint, recordHint, hintPassed, colorPlan
+} from "./practice.js?v=5";
 import { decodeColor, hintStamp, makeMark, originalColor, parseMark, rgb } from "./marks.js";
 
 const tag = "dictation-hint";
@@ -57,6 +58,35 @@ async function readAnswer(context, session, hintControl = null) {
       !["Before", "AdjacentBefore"].includes(relation.value) ||
       span.isNullObject || !span.text.startsWith(session.bracket)) return null;
   return { span, text: span.text.slice(1) };
+}
+
+async function readTrigger(context, entries, limit = scanLimit) {
+  const selection = context.document.getSelection();
+  selection.load("isEmpty");
+  const caret = selection.getRange("Start");
+  let paragraph = caret.paragraphs.getFirst();
+  const prefix = paragraph.getRange("Start").expandTo(caret);
+  prefix.load("text");
+  // 只排队读取前四段和本段光标左侧的文字，所有段落共用一次同步。
+  const previous = [];
+  for (let i = 1; i < limit; i++) {
+    paragraph = paragraph.getPreviousOrNullObject();
+    paragraph.load("text");
+    previous.unshift(paragraph);
+  }
+  try {
+    await context.sync();
+  } catch (error) {
+    // 若宿主拒绝在文首的空代理上继续取前段，缩短失败的请求。仅对成功的批次做一次匹配。
+    if (limit > 2 && ["InvalidObjectPath", "ItemNotFound"].includes(error.code)) {
+      return readTrigger(context, entries, limit - 1);
+    }
+    throw error;
+  }
+  if (!selection.isEmpty) return { selected: true };
+  const parts = [...previous.filter(item => !item.isNullObject), prefix];
+  const match = findTrigger(parts.map(item => item.text), entries);
+  return match && { ...match, range: parts[match.paragraph] };
 }
 
 // 只操作字体颜色。桌面 Word 还可以保留“自动”和主题色的语义，避免一律改为黑色。
@@ -299,18 +329,19 @@ export function createWordBridge(view, host = globalThis) {
     return context.sync();
   }
 
-  async function begin(context, prefix, entry) {
-    const bracket = prefix.text.at(-1);
-    // 只跟踪紧邻光标的左括号，不锁住段落，不插入右括号。
+  async function begin(context, prefix, entry, index = prefix.text.length - 1) {
+    const bracket = prefix.text[index];
+    // 同段可能有多个同形括号。按匹配位置之前的出现次数选取，避免跟踪到答案内的括号。
+    const ordinal = prefix.text.slice(0, index).split(bracket).length - 1;
     const hits = prefix.search(bracket, literal);
     hits.load("text");
     await context.sync();
-    const found = hits.items.filter(hit => hit.text === bracket).at(-1);
-    if (!found) return;
+    const found = hits.items.filter(hit => hit.text === bracket)[ordinal];
+    if (!found) return false;
     const anchor = found.getRange("Start").track();
     await context.sync();
     try {
-      if (session) await clearHints(context);
+      if (session?.visibleHint) await clearHints(context);
       await finish(context);
     } catch (error) {
       anchor.untrack();
@@ -319,6 +350,7 @@ export function createWordBridge(view, host = globalThis) {
     }
     session = { ...startPractice(entry), anchor, bracket, painted: new Map(), features };
     view.practice({ term: entry.term, hintCount: 0 });
+    return true;
   }
 
   async function refreshLetters(context, controls, revision) {
@@ -439,24 +471,28 @@ export function createWordBridge(view, host = globalThis) {
       view.message(summary + (hints.kept ? "已保留手动编辑过的提示内容，请核对。" : ""), !!hints.kept);
       return;
     }
-    if (!session) {
-      view.message("请先在 Word 正文输入词条和左括号，例如 apple（。");
-      return;
-    }
     const settings = view.settings();
-    // 交卷前必须清掉所有灰字。重新提示时保留上次的位置与级别，但不复用灰字文本。
-    if (session.visibleHint || action === "submit") await clearHints(context);
-    session.following = null;
-    if (action === "submit") session.visibleHint = null;
-    if (action === "submit" && !settings.compareOnSubmit) {
-      if (session.painted.size) await refresh(context, true);
-      await finish(context);
-      view.practice(null);
-      view.message("默写已结束，未进行整句对照。");
-      return;
+    // 先清灰字，避免把旧提示算进作答。重复提示仍保留上次的级别。
+    if (!session || session.visibleHint || action === "submit") await clearHints(context);
+    if (session) {
+      session.following = null;
+      if (action === "submit") session.visibleHint = null;
     }
     let revision = editRevision;
-    let answer = await readAnswer(context, session);
+    let answer = session && await readAnswer(context, session);
+    if (!answer || !isCurrentAnswer(answer.text, view.entries())) {
+      if (session) session.visibleHint = null;
+      const match = await readTrigger(context, view.entries());
+      if (match?.selected) {
+        view.message("请取消选区，把光标放在作答末尾。");
+        return;
+      }
+      if (!match || !await begin(context, match.range, match.entry, match.index)) {
+        view.message("没找到默写的开头，请在词条后重新输入左括号");
+        return;
+      }
+      answer = await readAnswer(context, session);
+    }
     if (action === "hint" && revision !== editRevision) {
       revision = editRevision;
       answer = await readAnswer(context, session);
@@ -469,6 +505,13 @@ export function createWordBridge(view, host = globalThis) {
     if (!answer) {
       session.visibleHint = null;
       view.message("请取消选区，把光标放在触发括号之后的作答末尾。", true);
+      return;
+    }
+    if (action === "submit" && !settings.compareOnSubmit) {
+      if (session.painted.size) await refresh(context, true);
+      await finish(context);
+      view.practice(null);
+      view.message("默写已结束，未进行整句对照。");
       return;
     }
     if (action === "hint") {

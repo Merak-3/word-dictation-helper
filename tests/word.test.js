@@ -375,6 +375,106 @@ test("初始旧括号、远程事件、其他段落事件均不触发", async ()
   assert.equal(view.current, undefined);
 });
 
+test("面板打开前已经写了三段，首次按键批量补登记并提示，交卷沿用原锚", async () => {
+  const { state, type, commands, view } = await setup({ initial: "apple（\rOne\rapple " });
+  assert.equal(view.current, undefined);
+  assert.deepEqual(state.previousReads, []);
+  await commands.DictationHint();
+  assert.deepEqual(view.current, { term: "apple", hintCount: 1 });
+  assert.equal(hints(state)[0].text, "a");
+  assert.equal(state.previousReads.length, 4);
+  assert.equal(new Set(state.previousReads).size, 1);
+  await type("a day keeps the doctor away");
+  await commands.DictationSubmit();
+  assert.equal(view.results.result.correct, 8);
+  assert.equal(view.results.hintCount, 1);
+  assert.equal(state.previousReads.length, 4);
+  assert.equal(state.tracked.size, 0);
+});
+
+test("首次直接交卷只处理光标前的答案，锚定跳过配对与非词条后的正确括号", async () => {
+  const before = "apple(旧) apple(One apple (a fruit） a day (note";
+  const initial = before + "） 春天（春风";
+  const { state, view, commands } = await setup({ initial });
+  state.caret = before.length;
+  await commands.DictationSubmit();
+  assert.equal(view.results.term, "apple");
+  assert.deepEqual(view.results.result.actual.map(token => token.text), ["One", "apple", "a", "fruit", "a", "day", "note"]);
+  assert.equal(view.results.hintCount, 0);
+  assert.equal(state.text, initial);
+  assert.ok(marks(state).every(mark => mark.start > initial.indexOf("One") && mark.end <= before.length));
+  assert.equal(state.tracked.size, 0);
+});
+
+test("文首不足五段时兼容不允许从空段落继续回查的宿主", async () => {
+  const { state, commands, view } = await setup({ initial: "apple(One " });
+  state.onSync = () => {
+    const requests = state.previousReads.filter(batch => batch === state.syncCount - 1);
+    if (requests.length > 1) throw Object.assign(new Error(), { code: "InvalidObjectPath" });
+  };
+  await commands.DictationHint();
+  assert.equal(hints(state)[0].text, "a");
+  assert.equal(view.current.hintCount, 1);
+});
+
+test("补登记可从第五段恢复，超过五段、触发括号已闭合或没有词条时只给出提示", async () => {
+  const model = await setup({ initial: "apple(\rOne\rapple\ra\rday ", events: false });
+  await model.bridge.command("hint");
+  assert.equal(hints(model.state)[0].text, "k");
+  model.bridge.stopPolling();
+  for (const initial of ["apple(\rOne\rapple\ra\rday\r", "apple（One) apple", "pineapple(One"]) {
+    const { state, view, bridge } = await setup({ initial });
+    for (const action of ["hint", "submit"]) {
+      await bridge.command(action);
+      assert.equal(view.notice, "没找到默写的开头，请在词条后重新输入左括号");
+      assert.equal(view.warningShown, false);
+      assert.equal(view.current, undefined);
+      assert.equal(state.controls.length, 0);
+      assert.equal(state.text, initial);
+    }
+  }
+});
+
+test("光标移到前一题或后一题时清掉原灰字并切换，选中文字时不改写", async () => {
+  const { state, view, bridge, type, replace } = await setup({ initial: "春天（春\r" });
+  await type("apple(");
+  await bridge.command("hint");
+  assert.equal(hints(state)[0].text, "O");
+  state.caret = 4;
+  await bridge.command("hint");
+  assert.deepEqual(view.current, { term: "春天", hintCount: 1 });
+  assert.equal(state.text, "春天（春风\rapple(");
+  assert.equal(hints(state).length, 1);
+  assert.equal(state.tracked.size, 1);
+  state.caret = state.text.length;
+  replace(state.caret, state.caret, "One apple"); // 模拟漏掉另一题的事件。
+  await bridge.command("submit");
+  assert.equal(view.results.term, "apple");
+  assert.equal(view.results.result.correct, 2);
+  assert.equal(view.results.hintCount, 0);
+  assert.equal(state.text, "春天（春\rapple(One apple");
+  assert.equal(state.tracked.size, 0);
+  state.selection = state.caret;
+  state.caret -= 2;
+  await bridge.command("hint");
+  assert.match(view.notice, /取消选区/);
+  assert.equal(state.controls.length, 0);
+});
+
+test("已登记的长答案不需要五段回查，已闭合的旧题不会被继续评分", async () => {
+  const { state, view, type, bridge } = await setup();
+  await type("apple（");
+  await type("\rOne\r\rapple\ra\rday");
+  await bridge.command("hint");
+  assert.equal(hints(state)[0].text, "k");
+  assert.deepEqual(state.previousReads, []);
+  await type(")其他文字");
+  await bridge.command("submit");
+  assert.match(view.notice, /没找到默写的开头/);
+  assert.equal(view.results, undefined);
+  assert.equal(marks(state).some(mark => mark.tag === "dictation-mark-error"), false);
+});
+
 for (const options of [{ events: false }, { failEvents: true }]) {
   test("不支持事件或注册失败时自动回退，移到旧括号不触发 " + JSON.stringify(options), async () => {
     const { view, state, type, change, bridge } = await setup({ ...options, initial: "apple(\r其他段落" });

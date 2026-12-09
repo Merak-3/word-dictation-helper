@@ -1,6 +1,6 @@
-import { termKey } from "./practice.js?v=4";
-import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=4";
-import { createWordBridge } from "./word.js?v=4";
+import { termKey } from "./practice.js?v=5";
+import { makeEntry, mergeEntries, openLibrary, parseEntries, previewImport, readBackup, exportCSV } from "./library.js?v=5";
+import { createWordBridge } from "./word.js?v=5";
 import { download } from "./download.js";
 
 const $ = id => document.getElementById(id);
@@ -104,12 +104,14 @@ function connection(state, warning) {
   $("connection").textContent = { ready: "已连接", poll: "兼容模式", offline: "未连接" }[state];
   $("connection").classList.toggle("connected", connected);
   $("clean").disabled = !connected;
+  $("resume-hint").disabled = $("resume-submit").disabled = !connected;
   note("host-warning", warning);
 }
 const word = createWordBridge({
   entries: () => data.entries, settings: () => data.settings, connection, practice, message
 });
 for (const action of ["hint", "submit", "cancel"]) $(action).onclick = () => word.command(action);
+for (const action of ["hint", "submit"]) $("resume-" + action).onclick = $(action).onclick;
 $("clean").onclick = async () => {
   const button = $("clean");
   button.disabled = true;

@@ -1,4 +1,4 @@
-import { termKey } from "./practice.js?v=4";
+import { termKey } from "./practice.js?v=5";
 
 export const defaults = Object.freeze({
   hintMode: "firstLetter", autoHintAfterSpace: false,

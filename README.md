@@ -115,6 +115,8 @@
 ### 练习规则
 
 - 左括号可用 `(` 或 `（`。不区分大小写，优先匹配最长的完整词条，`New York(` 会选择 `New York`。词条前应是行首、空白或标点。把光标移到旧括号后不会开始新练习。
+- 如果没出现「正在默写」，把光标放到答案末尾，直接按「提示」或「交卷」。插件会从光标往前找，最多看 5 段（含当前段），找到最近的有效开头就继续这次操作。切到另一题时会先清掉旧灰字。已正常开始的练习可以超过 5 段。
+- **使用注意**　练习时不要给答案补右括号。补上后，回查会把它和开头的左括号配成一对，可能找不到默写开头。答案本身可以有成对的括号，如 `apple（One apple (a fruit) a day`。
 - 作答从触发括号后算到**当前光标**。可以换行，英文单词以空白分开，中文按字计算。提示按已写的单位数定位，逐字母还会检查当前词已写的部分。写完再按提示会显示「已到释义结尾」。
 - 正常作答请在灰字前输入。每按一次有效提示都计数。再输入其他词条和左括号会清理旧提示、切换练习。取消保留已写的正文。
 - 「标记靠提示写出的词」和「交卷时整句对照」默认打开。提示词默认橙色，错词和多写的词默认红色，错误色优先。关闭整句对照后，新练习只清理灰字，不标色、不展示答案。需要只关橙色时，单独关掉第一个开关。
@@ -160,9 +162,11 @@ public administration,"The study of government, policy and public services"
 
 检查 Pages 的分支、根目录和大小写。浏览器分别打开安装页地址后接 `taskpane.html` 和 `shortcuts.json`，应能看到面板和一段键位配置。浏览器里的「未连接」是正常现象，实际默写要在 Word 中进行。加载插件时需要能访问 GitHub Pages 和微软 Office.js 官方站点。
 
-**输入括号没有开始**
+**输入括号没有开始，或提示「没找到默写的开头」**
 
-先打开插件，确认词条已保存。请在普通正文中手动重新输入左括号，检查括号前没有多余空格。兼容模式有约 0.4 秒检测间隔，等到显示词条再开始作答。若删除了原触发括号，可先取消再重新触发。
+打开插件，确认词条已保存。取消选区，把光标放在已写答案末尾，按 **Control + Option + H** 提示或 **Control + Option + J** 交卷。练习首页也有这两个按钮。即使打开面板前已经写了几行，也不用重打答案。
+
+仍找不到时，检查词条和左括号之间有没有空格、是否给答案补了右括号。中英文括号也会互相配对。若开头已在 5 段之外，把光标移回词条后，重新输入左括号，等显示「正在默写」后再把光标移回答案末尾。
 
 **快捷键没有反应**
 
@@ -184,6 +188,7 @@ public administration,"The study of government, policy and public services"
 
 - 插件为静态 HTML、CSS 和原生 JavaScript 模块。加载项专用 XML 清单启用 SharedRuntime 1.1 和 KeyboardShortcuts 1.1。任务窗格、功能文件和长生命周期运行时按[微软的共享运行时要求](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/configure-your-add-in-to-use-a-shared-runtime)共用 `taskpane.html`。快捷键由 `ExtendedOverrides` 加载 `shortcuts.json`。微软的自定义组合键指南未将 Return 列入可用主键，所以交卷选用 J，避开 Tab。
 - `js/word.js` 负责所有 Office 调用。优先用 WordApi 1.6 的段落变更与新增事件，不支持或注册失败时用选区变化和 400 毫秒轮询比较段落内容。跨行作答通过 Word 跟踪范围定位。为防止误改同名文字，标色前在答案范围内核对字符位置。超过 Word 单次查找上限的超长词或无法准确定位的内容会跳过标色，并在交卷时提示。
+- 只有手动提示或交卷时需要补登记，才通过 [Word 段落接口](https://learn.microsoft.com/en-us/javascript/api/word/word.paragraph#word-word-paragraph-getpreviousornullobject-member(1)) 批量读取当前段光标前的文字和至多 4 个前段。插件在本机跳过已配对的括号和前面没有词条的左括号，再跟踪命中的左括号起点。
 - 逐字母跟随使用[段落事件](https://learn.microsoft.com/en-us/office/dev/add-ins/word/word-add-ins-events)，在原[灰字控件](https://learn.microsoft.com/en-us/javascript/api/word/word.contentcontrol)内替换字母。输入过快时会合并事件，必要时暂时撤下灰字，等读到最新作答再继续。若光标离开提示位置、选中了文字或手动改了灰字，检测到后会停止跟随。请把光标放回作答末尾，再按提示键。
 - **延迟与限制**　每次更新通常要与 Word 同步 2～3 次。在 Windows 的模拟 Word 测试中，每次同步人为等待 25 毫秒，输入 `keeps`、空格和 `th` 时，单次更新用时约 62～100 毫秒。这个数字只反映模拟环境。Mac 上还要加上 Word 发出事件的时间，输入法可能合并多次输入，兼容模式还可能多等一个轮询周期。插件只能根据收到的文档变化更新，快速输入时可能跳过中间字母。漏写或多写整词可能使后续提示错位，交卷时仍会按整句对齐。
 - `js/marks.js` 编码与校验原色、标记色和灰字校验值。标色使用[隐藏外观的内容控件](https://learn.microsoft.com/en-us/javascript/api/word/word.contentcontrol)，标签为 `dictation-mark-hint` 或 `dictation-mark-error`，标题只记录颜色。清理时仅还原仍为标记色的范围，确认成功后用 `delete(true)` 解除控件并保留正文。支持 WordApiDesktop 1.3 时还会记录自动色和主题色明暗信息。无法可靠读取单一原色时跳过标色。
